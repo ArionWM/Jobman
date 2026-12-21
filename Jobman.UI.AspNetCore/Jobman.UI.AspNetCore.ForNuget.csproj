@@ -62,9 +62,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Jobman" Version="0.4.2" />
 		<PackageReference Include="Microsoft.AspNetCore.Components" Version="7.0.18" />
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="7.0.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\JobMan.Abstractions\JobMan.Abstractions.csproj">
+			<PrivateAssets>all</PrivateAssets>
+		</ProjectReference>
+		<ProjectReference Include="..\JobMan\JobMan.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
