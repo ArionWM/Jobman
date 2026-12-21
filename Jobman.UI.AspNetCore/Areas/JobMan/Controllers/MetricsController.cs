@@ -1,18 +1,12 @@
 ﻿using JobMan;
+using Jobman.UI.AspNetCore.Models;
 using Microsoft.AspNetCore.Mvc;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace Jobman.UI.AspNetCore.Areas.JobMan.Controllers;
 
 [ApiExplorerSettings(IgnoreApi = true)]
 [Area("JobMan")]
 [ApiController]
-
 public class MetricsController : ControllerBase
 {
     private readonly IWorkServer workServer;
@@ -26,8 +20,46 @@ public class MetricsController : ControllerBase
     [HttpGet]
     public WorkServerMetrics Server()
     {
-        //JsonSerializerOptions.Default
-        WorkServerMetrics metrics = workServer.Metrics;
+        WorkServerMetrics metrics = this.workServer.Metrics;
         return metrics;
+    }
+
+    [Route("jobman/metrics/dashboard")]
+    [HttpGet]
+    public DashboardResponse Dashboard()
+    {
+        WorkServerMetrics metrics = this.workServer.Metrics;
+        DashboardResponse response = new DashboardResponse
+        {
+            Name = this.workServer.Name,
+            Status = this.workServer.Status,
+            PoolCount = metrics.PoolCount,
+            WorkerCount = metrics.WorkerCount,
+            WorkDataGlobal = metrics.WorkDataGlobal,
+            WorkDataPoolsUi = metrics.WorkDataPoolsUi,
+            Pools = new List<DashboardPoolRow>()
+        };
+
+        foreach (IWorkPool pool in this.workServer.Pools)
+        {
+            if (!pool.Options.ShowInUi)
+                continue;
+
+            ProcessDataSample sample = pool.Metrics.GetLast();
+            DashboardPoolRow row = new DashboardPoolRow
+            {
+                Name = pool.Name,
+                Status = pool.Status,
+                WorkerCount = pool.EnabledWorkerCount,
+                Waiting = sample?.Waiting ?? 0,
+                InQueue = sample?.InQueue ?? 0,
+                Processed = sample?.Processed ?? 0,
+                Fail = sample?.Fail ?? 0,
+                LastError = pool.LastError?.Message
+            };
+            response.Pools.Add(row);
+        }
+
+        return response;
     }
 }

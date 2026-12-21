@@ -151,6 +151,18 @@ namespace JobMan
 
         protected void CheckWorkers()
         {
+            if (this.Status == WorkPoolStatus.Active)
+            {
+                foreach (IWorker worker in this.Workers)
+                {
+                    if (this.Status != WorkPoolStatus.Active)
+                        break;
+
+                    if (worker.Status == WorkerStatus.Stopped && !worker.IsDisposing)
+                        worker.Start();
+                }
+            }
+
             while (this._workers.Count < this.Options.ThreadCount)
             {
                 this.AddWorker();
@@ -277,11 +289,16 @@ namespace JobMan
             this.Status = WorkPoolStatus.WaitingStop;
             this.ReturnBufferedItemsToStorage();
 
-            foreach (IWorker worker in this.EnabledWorkers)
-                await worker.StopAsync();
-
             while (!this.Workers.All(wrk => wrk.Status == WorkerStatus.Stopped || wrk.Status == WorkerStatus.Terminated))
+            {
+                foreach (IWorker worker in this.EnabledWorkers)
+                {
+                    if (worker.Status != WorkerStatus.Stopped && worker.Status != WorkerStatus.Terminated)
+                        await worker.StopAsync();
+                }
+
                 await Task.Delay(50);
+            }
 
             this._server.Options.JobExecutionFilter.Remove(this);
             this.Status = WorkPoolStatus.Stopped;

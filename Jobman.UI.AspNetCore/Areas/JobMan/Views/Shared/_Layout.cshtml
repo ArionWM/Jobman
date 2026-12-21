@@ -3,7 +3,7 @@
 <html>
 <head>
     <meta name="viewport" content="width=device-width" />
-    <title>This is jobman</title>
+    <title>Jobman</title>
 
     <link rel="stylesheet" href="~/_content/Jobman.UI.AspNetCore/JobMan/Jobman.css" />
     <link rel="stylesheet" href="~/_content/Jobman.UI.AspNetCore/JobMan/bootstrap/css/bootstrap.min.css" />
@@ -15,10 +15,19 @@
     <script type="text/javascript" src="~/_content/Jobman.UI.AspNetCore/JobMan/bootstrap/js/bootstrap.min.js"> </script>
     <script type="text/javascript" src="~/_content/Jobman.UI.AspNetCore/JobMan/theme/js/Chart.min.js"> </script>
     <script type="text/javascript" src="~/_content/Jobman.UI.AspNetCore/JobMan/Jobman.js"> </script>
-
-    <!--Used theme: https://themewagon.com/themes/free-responsive-bootstrap-4-html5-admin-template-tinydash/-->
 </head>
-<body class="horizontal light" style="width:100%;height:100%">
+<body class="horizontal light">
+    <header class="jobman-header">
+        <div class="jobman-header-brand">Jobman</div>
+        <div class="jobman-header-meta">
+            <span id="dispServerName" class="jobman-server-name">-</span>
+            <span id="dispServerStatus" class="jobman-server-status">-</span>
+        </div>
+        <div class="jobman-header-actions">
+            <button type="button" id="btnServerStart" class="btn btn-sm btn-success">Start</button>
+            <button type="button" id="btnServerStop" class="btn btn-sm btn-outline-danger">Stop</button>
+        </div>
+    </header>
     <main role="main" class="main-content">
         @RenderBody()
     </main>

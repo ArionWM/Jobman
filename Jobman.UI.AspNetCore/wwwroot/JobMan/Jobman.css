@@ -1,4 +1,65 @@
-﻿body
-{
-    /*Jobman here*/
+﻿body {
+    background: #f4f6f8;
+}
+
+.jobman-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 20px;
+    background: #ffffff;
+    border-bottom: 1px solid #dde3ea;
+}
+
+.jobman-header-brand {
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.jobman-header-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+}
+
+.jobman-server-name {
+    font-weight: 600;
+}
+
+.jobman-server-status {
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: #e9eef3;
+    font-size: 0.85rem;
+}
+
+.jobman-header-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.jobman-pool-table-wrap {
+    margin-top: 20px;
+    overflow-x: auto;
+}
+
+.jobman-pool-table {
+    background: #ffffff;
+}
+
+.jobman-pool-table th,
+.jobman-pool-table td {
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    .jobman-header {
+        flex-wrap: wrap;
+    }
+
+    .jobman-header-meta {
+        width: 100%;
+    }
 }

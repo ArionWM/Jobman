@@ -101,7 +101,7 @@ var app = builder.Build();
 
 ...
 
-app.UseJobManUi(); // <-- Add JobMan UI for application ('/jobman')'
+app.UseJobManUi(); // <-- Add JobMan UI for application ('/jobman')
 
 ...
 
@@ -233,6 +233,8 @@ JobManGlobals.Server.Schedule("Default", () => MyClass.MyJob1("Hello", 1234), "0
 To access the Jobman UI, navigate to the following URL in your web browser:
 
 \<YourApplicationRoot>**/jobman**
+
+The dashboard shows server status, pool rows and the processed chart. Start and Stop run in the background; the page keeps refreshing while the command completes. `/JobMan` and `/JobMan/Home` remain available.
 
 
 ## Persistence and Direct Invoke

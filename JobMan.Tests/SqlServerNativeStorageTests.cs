@@ -1,5 +1,4 @@
 ﻿using JobMan.Storage.SqlServer;
-using System;
 
 namespace JobMan.Tests;
 
@@ -9,7 +8,7 @@ public class SqlServerNativeStorageTests : StorageTestBase<DbFixture>
 
     public SqlServerNativeStorageTests(DbFixture fixture) : base(fixture)
     {
-        this.connectionString = Environment.GetEnvironmentVariable("JOBMAN_SQLSERVER");
+        this.connectionString = TestConfiguration.GetConnectionString("SqlServer");
         if (string.IsNullOrWhiteSpace(this.connectionString))
             return;
 

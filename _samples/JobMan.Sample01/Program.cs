@@ -103,7 +103,7 @@ namespace JobMan.Sample01
             app.UseAuthorization();
 
             
-            app.UseJobManUi(); // Add JobMan UI for application ('/jobman')'
+            app.UseJobManUi(); // Add JobMan UI for application ('/jobman')
 
             app.MapControllerRoute(
                 name: "default",

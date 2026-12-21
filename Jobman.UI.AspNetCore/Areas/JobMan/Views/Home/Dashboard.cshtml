@@ -44,26 +44,34 @@
                     </div>
                     <div class="map-box" style="position: relative;">
                         <canvas id="workGraphChart" style="min-height: 365px;">
-                            
                         </canvas>
-                        <div class="resize-triggers"><div class="expand-trigger"><div style="width: 1179px; height: 366px;"></div></div><div class="contract-trigger"></div></div>
+                    </div>
+                    <div class="jobman-pool-table-wrap">
+                        <table class="table table-sm jobman-pool-table">
+                            <thead>
+                                <tr>
+                                    <th>Pool</th>
+                                    <th>Status</th>
+                                    <th>Worker</th>
+                                    <th>Waiting</th>
+                                    <th>Buffer</th>
+                                    <th>Processed</th>
+                                    <th>Fail</th>
+                                    <th>Last error</th>
+                                </tr>
+                            </thead>
+                            <tbody id="poolTableBody">
+                            </tbody>
+                        </table>
                     </div>
                 </div>
-
-
             </div>
-
         </div>
-
     </div>
 </div>
 
 <script type="text/javascript">
-
     $(document).ready(function () {
         window.dashboardServerDataProvider = new DashboardServerDataProvider();
-
-
     });
-
 </script>

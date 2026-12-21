@@ -34,7 +34,9 @@ const pSBC = (p, c0, c1, l) => {
 
 class DashboardServerDataProvider {
 
-    dataUrl = '/JobMan/Metrics/Server';
+    dataUrl = '/jobman/metrics/dashboard';
+    startUrl = '/jobman/home/start';
+    stopUrl = '/jobman/home/stop';
     intervalHandle = null;
 
     constructor() {
@@ -44,6 +46,12 @@ class DashboardServerDataProvider {
 
     init() {
         var _this = this;
+        $('#btnServerStart').on('click', function () {
+            _this.startServer();
+        });
+        $('#btnServerStop').on('click', function () {
+            _this.stopServer();
+        });
         this.intervalHandle = setInterval(
             function () {
                 _this.update();
@@ -75,6 +83,10 @@ class DashboardServerDataProvider {
 
     dataReceived(result) {
         console.log(result);
+        $('#dispServerName').text(result.name || '-');
+        $('#dispServerStatus').text(result.status || '-');
+        this.updateCommandButtons(result.status);
+
         $('#dispServerCount').html(1);
         $('#dispPoolCount').html(result.poolCount.toLocaleString());
         $('#dispWorkerCount').html(result.workerCount.toLocaleString());
@@ -85,20 +97,66 @@ class DashboardServerDataProvider {
         $('#dispCompletedJobCount').html(result.workDataGlobal.processed.toLocaleString());
         $('#dispFailedJobCount').html(result.workDataGlobal.fail.toLocaleString());
 
+        this.renderPools(result.pools || []);
 
         var chartData = result.workDataPoolsUi;
         var chartElement = $('#workGraphChart');
         var workGraphPlugin = WorkGraph.getInstance(chartElement);
         workGraphPlugin.update(chartData);
+    }
 
-        //WorkDataGlobal
+    renderPools(pools) {
+        var rows = [];
+        for (var i = 0; i < pools.length; i++) {
+            var pool = pools[i];
+            var lastError = pool.lastError ? $('<div>').text(pool.lastError).html() : '';
+            rows.push(
+                '<tr>' +
+                '<td>' + $('<div>').text(pool.name || '').html() + '</td>' +
+                '<td>' + $('<div>').text(pool.status || '').html() + '</td>' +
+                '<td>' + pool.workerCount + '</td>' +
+                '<td>' + pool.waiting + '</td>' +
+                '<td>' + pool.inQueue + '</td>' +
+                '<td>' + pool.processed + '</td>' +
+                '<td>' + pool.fail + '</td>' +
+                '<td>' + lastError + '</td>' +
+                '</tr>'
+            );
+        }
+        $('#poolTableBody').html(rows.join(''));
+    }
 
-        //dispServerCount
-        //dispPoolCount
-        //dispWorkerCount
-        //dispWaitingJobCount
-        //dispCompletedJobCount
-        //dispFailedJobCount
+    updateCommandButtons(status) {
+        var waitingStop = status === 'WaitingStop';
+        var active = status === 'Active';
+        $('#btnServerStart').prop('disabled', waitingStop || active);
+        $('#btnServerStop').prop('disabled', waitingStop || !active);
+    }
+
+    async startServer() {
+        if (!window.confirm('Start Jobman server?'))
+            return;
+
+        await this.sendCommand(this.startUrl);
+    }
+
+    async stopServer() {
+        if (!window.confirm('Stop Jobman server?'))
+            return;
+
+        await this.sendCommand(this.stopUrl);
+    }
+
+    async sendCommand(url) {
+        try {
+            var response = await fetch(url, { method: 'POST' });
+            if (!response.ok && response.status !== 409)
+                console.log(response.status);
+            this.update();
+        }
+        catch (error) {
+            console.log(error);
+        }
     }
 
     addTestLoad() {
@@ -250,7 +308,10 @@ class WorkGraph {
                     }],
                     xAxes: [{
                         ticks: {
-                            display: false
+                            display: true,
+                            autoSkip: true,
+                            maxTicksLimit: 8,
+                            maxRotation: 0
                         },
                         gridLines: {
                             color: '#fbfefb'
@@ -293,8 +354,12 @@ class WorkGraph {
 
         var seriesTimings = Object.getOwnPropertyNames(data);
         var seriesValues = {};
+        var labels = [];
+        for (var labelIndex = 0; labelIndex < seriesTimings.length; labelIndex++) {
+            labels.push(this.formatTimeLabel(seriesTimings[labelIndex]));
+        }
 
-        this.chartObject.data.labels = seriesTimings;
+        this.chartObject.data.labels = labels;
 
         for (var i = 0; i < seriesTimings.length; i++) {
             var time = seriesTimings[i];
@@ -358,17 +423,39 @@ class WorkGraph {
         }
     }
 
-    update(seriesData) {
-        this.seriesNames = [];
+    formatTimeLabel(value) {
+        var date = new Date(value);
+        if (isNaN(date.getTime()))
+            return value;
 
+        var hours = String(date.getHours()).padStart(2, '0');
+        var minutes = String(date.getMinutes()).padStart(2, '0');
+        var seconds = String(date.getSeconds()).padStart(2, '0');
+        return hours + ':' + minutes + ':' + seconds;
+    }
+
+    seriesKey(seriesData) {
+        return Object.getOwnPropertyNames(seriesData || {}).join('|');
+    }
+
+    update(seriesData) {
+        seriesData = seriesData || {};
+        var nextSeriesNames = [];
         var seriesDataParts = Object.getOwnPropertyNames(seriesData);
         for (var i = 0; i < seriesDataParts.length; i++) {
-            var serieName = seriesDataParts[i];
-            this.seriesNames.push(serieName);
+            var poolName = seriesDataParts[i];
+            nextSeriesNames.push(poolName);
         }
 
-        if (this.chartObject === null)
+        var seriesChanged = nextSeriesNames.join('|') !== this.seriesNames.join('|');
+        this.seriesNames = nextSeriesNames;
+
+        if (this.chartObject === null || seriesChanged) {
+            if (this.chartObject !== null)
+                this.chartObject.destroy();
+            this.chartObject = null;
             this.init(this.seriesNames);
+        }
         /*
         var data[time] = {
             SeriesName1: value1,
