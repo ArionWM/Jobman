@@ -11,9 +11,6 @@ namespace JobMan.Tests
         string connectionString;
         public SqLiteNativeStorageTests(DbFixture fixture) : base(fixture)
         {
-            throw new NotImplementedException();
-            //this.connectionString = "Data Source=.\\SQLEXPRESS;Initial Catalog=test_jobman;User Id=utest;Password=h354Msd782A;MultipleActiveResultSets=true;Pooling=true;Min Pool Size=10; Max Pool Size=500;TrustServerCertificate=True";
-            //this.fixture.Storage = new SqlServerNativeStorage(this.connectionString);
         }
 
         protected override void ClearData(IWorkItemStorage storage)

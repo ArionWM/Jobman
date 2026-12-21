@@ -1,23 +1,17 @@
 ﻿using NCrontab;
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace JobMan.Factories
 {
     public class DefaultTimeResolver : ITimeResolver
     {
-        public virtual DateTime Now => DateTime.Now;
+        public virtual DateTimeOffset Now => DateTimeOffset.UtcNow;
 
-
-        public virtual DateTime GetNextOccurrence(string cronExpression, DateTime startTime)
+        public virtual DateTimeOffset GetNextOccurrence(string cronExpression, DateTimeOffset startTime)
         {
             CrontabSchedule crontabSchedule = CrontabSchedule.Parse(cronExpression);
-            DateTime next = crontabSchedule.GetNextOccurrence(startTime);
-            return next;
+            DateTime next = crontabSchedule.GetNextOccurrence(startTime.UtcDateTime);
+            return new DateTimeOffset(DateTime.SpecifyKind(next, DateTimeKind.Utc));
         }
-
-
-        
     }
 }

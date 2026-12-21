@@ -1,8 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Text;
 using ThreadState = System.Threading.ThreadState;
 
 namespace JobMan
@@ -11,7 +9,9 @@ namespace JobMan
     {
         protected ILogger logger;
         protected IWorkItem CurrentWorkItem { get; private set; }
-        
+        readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        readonly object _timeoutLock = new object();
+        bool _timedOut;
 
         public Guid Id { get; protected set; }
         public bool IsDisposing { get; protected set; }
@@ -20,11 +20,6 @@ namespace JobMan
         public IWorkPool WorkPool { get; protected set; }
 
         public WorkerStatus Status { get; protected set; }
-
-        //public event Action<IWorker, IWorkItem> Executing;
-        //public event Action<IWorker, IWorkItem> Executed;
-        //public event Action<IWorker, IWorkItem, Exception> Failure;
-        //TODO: Logger
 
         public Worker(IWorkPool workPool, ThreadPriority priority = ThreadPriority.Normal)
         {
@@ -35,7 +30,6 @@ namespace JobMan
             this.Thread.IsBackground = true;
             this.Thread.Priority = priority;
             this.logger = JobManGlobals.LoggerFactory.CreateLogger<Worker>();
-
         }
 
         protected void UpdateWorkItemExecutionState(IWorkItem workItem, WorkItemStatus status, long processTimeMs, int retryCount, bool reschedule)
@@ -44,20 +38,14 @@ namespace JobMan
             workItem.Definition.LastExecuteTime = JobManGlobals.Time.Now;
             workItem.Definition.ProcessTimeMs = processTimeMs;
             workItem.Definition.RetryCount = retryCount;
-            //workItem.RetryCount = retryCount;
-
-            //if (workItem.Definition.Type == WorkItemType.RecurrentRun) //TODO: Abstraction?
-            //{
-            //    workItem.Definition.CalculateNextRun();
-            //    workItem.Definition.Status = WorkItemStatus.WaitingProcess;
-            //}
-
             this.WorkPool.UpdateStatus(workItem);
         }
 
         protected void Execute(IWorkItem workItem)
         {
             Stopwatch sw = null;
+            Timer timeoutTimer = null;
+            this._timedOut = false;
             try
             {
                 this.logger?.Log(LogLevel.Debug, $"Execute: {workItem.Definition.Data.MethodName}");
@@ -65,88 +53,114 @@ namespace JobMan
                 this.CurrentWorkItem = workItem;
                 this.Status = WorkerStatus.Running;
 
+                workItem.Definition.RetryCount++;
                 this.WorkPool.Options.JobExecutionFilter.PreExecute(this, workItem);
 
                 sw = Stopwatch.StartNew();
 
-                workItem.Definition.RetryCount++;
-
                 this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Processing, 0, workItem.Definition.RetryCount, false);
+
+                TimeSpan executionTimeout = this.WorkPool.Options.ExecutionPolicy?.ExecutionTimeout ?? TimeSpan.MaxValue;
+                if (executionTimeout > TimeSpan.Zero && executionTimeout != TimeSpan.MaxValue)
+                {
+                    timeoutTimer = new Timer(_ =>
+                    {
+                        lock (this._timeoutLock)
+                        {
+                            if (this.CurrentWorkItem != workItem || this._timedOut)
+                                return;
+
+                            this._timedOut = true;
+                            this.logger?.LogError($"Work timeout ({this.WorkPool.Name}); {workItem.Definition.Id} / {workItem.Definition.Data?.MethodName}");
+                            workItem.Definition.Description = "ExecutionTimeout";
+                            this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, sw?.ElapsedMilliseconds ?? 0, workItem.Definition.RetryCount, true);
+                        }
+                    }, null, executionTimeout, Timeout.InfiniteTimeSpan);
+                }
 
                 workItem.Job.Execute();
 
                 sw.Stop();
 
-                this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Completed, sw.ElapsedMilliseconds, workItem.Definition.RetryCount, true);
+                lock (this._timeoutLock)
+                {
+                    if (this._timedOut)
+                        throw new TimeoutException($"ExecutionTimeout ({this.WorkPool.Name}); {workItem.Definition.Id}");
+
+                    this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Completed, sw.ElapsedMilliseconds, workItem.Definition.RetryCount, true);
+                }
 
                 this.WorkPool.Options.JobExecutionFilter.PostExecute(this, workItem);
-
-                this.CurrentWorkItem = null;
-
-
             }
             catch (Exception ex)
             {
-                if (sw.IsRunning)
-                    sw?.Stop();
+                if (sw != null && sw.IsRunning)
+                    sw.Stop();
 
-                this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, sw.ElapsedMilliseconds, workItem.Definition.RetryCount, true);
+                lock (this._timeoutLock)
+                {
+                    if (!this._timedOut)
+                        this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, sw?.ElapsedMilliseconds ?? 0, workItem.Definition.RetryCount, true);
+                }
 
-                throw ex;
+                this.logger?.LogError(ex, $"Execute failed: {workItem.Definition.Data?.MethodName}");
+                throw;
             }
             finally
             {
+                timeoutTimer?.Dispose();
+                this.CurrentWorkItem = null;
                 if (this.Status != WorkerStatus.WaitingStop)
                     this.Status = WorkerStatus.Idle;
             }
-
         }
 
         protected void WorkerProcess()
         {
-            try
+            while (this.Status != WorkerStatus.Terminated)
             {
-                while (this.Status != WorkerStatus.Terminated)
+                IWorkItem workItem = null;
+                try
                 {
-                    IWorkItem workItem = null;
-                    try
+                    if (this.Status == WorkerStatus.Idle)
                     {
-                        if (this.Status == WorkerStatus.Idle)
+                        workItem = this.WorkPool.GetWorkItemOrWait(this._lifetime.Token);
+                        if (workItem == null)
                         {
-                            workItem = this.WorkPool.GetWorkItemOrWait(CancellationToken.None);
-                            if (workItem == null)
-                            {
-                                Debug.WriteLine($"Worker waiting {this.Id}");
-                                Thread.Sleep(100); //Parametrik olmalı; Worker idle timeout
-                            }
-                            else
-                            {
-                                this.Execute(workItem);
-                            }
+                            if (this._lifetime.IsCancellationRequested || this.Status == WorkerStatus.Terminated)
+                                break;
+
+                            this._lifetime.Token.WaitHandle.WaitOne(100);
                         }
                         else
                         {
-                            Thread.Sleep(100); //Parametrik olmalı; Worker idle timeout
+                            this.Execute(workItem);
                         }
                     }
-                    catch (ThreadAbortException) //TODO: Thread.Abort is obsolete; https://learn.microsoft.com/tr-tr/dotnet/core/compatibility/core-libraries/5.0/thread-abort-obsolete
+                    else
                     {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        //FailureRetryCount
-                        this.Status = WorkerStatus.Idle;
-                        this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, 0, workItem.Definition.RetryCount, true);
-
-                        JobExecutionFilterFailureResult ffresult = this.WorkPool.Options.JobExecutionFilter.Failure(this, workItem, ex, workItem.Definition.RetryCount);
-                        JobManGlobals.Server.Options.PolicyExecutor.ExecuteFailurePolicy(this, workItem, ex, workItem.Definition.RetryCount, ffresult);
+                        this._lifetime.Token.WaitHandle.WaitOne(100);
                     }
                 }
-            }
-            catch (ThreadAbortException)
-            {
-                //Do nothing
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    this.Status = WorkerStatus.Idle;
+                    if (workItem == null)
+                    {
+                        this.logger?.LogError(ex, $"Worker ({this.Id}) failure without work item");
+                        continue;
+                    }
+
+                    if (workItem.Definition.Status != WorkItemStatus.Fail)
+                        this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, 0, workItem.Definition.RetryCount, true);
+
+                    JobExecutionFilterFailureResult ffresult = this.WorkPool.Options.JobExecutionFilter.Failure(this, workItem, ex, workItem.Definition.RetryCount);
+                    JobManGlobals.Server.Options.PolicyExecutor.ExecuteFailurePolicy(this, workItem, ex, workItem.Definition.RetryCount, ffresult);
+                }
             }
         }
 
@@ -161,34 +175,32 @@ namespace JobMan
         {
             this.Status = WorkerStatus.WaitingStop;
 
-            do
-            {
-                Thread.Sleep(50);
-            }
-            while (this.CurrentWorkItem != null);
+            while (this.CurrentWorkItem != null)
+                await Task.Delay(50);
 
             this.Status = WorkerStatus.Stopped;
-
-            await Task.CompletedTask;
         }
 
         public void Dispose()
         {
             this.IsDisposing = true;
-            this.StopAsync().Wait();
-            this.Thread.Abort();
+            this.StopAsync().GetAwaiter().GetResult();
             this.Status = WorkerStatus.Terminated;
+            this._lifetime.Cancel();
+            if (this.Thread.IsAlive)
+                this.Thread.Join(TimeSpan.FromSeconds(5));
             this.IsDisposing = false;
         }
 
         public async Task DisposeAsync()
         {
             this.IsDisposing = true;
-            this.StopAsync().Wait();
+            await this.StopAsync();
             this.Status = WorkerStatus.Terminated;
+            this._lifetime.Cancel();
+            if (this.Thread.IsAlive)
+                this.Thread.Join(TimeSpan.FromSeconds(5));
             this.IsDisposing = false;
-
-            await Task.CompletedTask;
         }
     }
 }

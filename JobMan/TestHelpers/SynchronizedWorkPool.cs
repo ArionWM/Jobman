@@ -30,6 +30,7 @@ namespace JobMan.TestHelpers
 
         public WorkPoolStatus Status { get; protected set; }
         public WorkPoolMetrics Metrics { get; }
+        public Exception LastError { get; protected set; }
         public event Action<IWorkPool> MetricsUpdated;
 
         public SynchronizedWorkPool(IWorkServer server, IWorkPoolOptions options)

@@ -7,7 +7,7 @@ namespace JobMan;
 
 public static class JobmanHelperExtensions
 {
-    public static readonly DateTime MinDateTime = new DateTime(1900, 1, 1);
+    public static readonly DateTimeOffset MinDateTime = new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public static void Set<TKey, TValue>(this IDictionary<TKey, TValue> dict, TKey key, TValue value)
     {
@@ -158,9 +158,9 @@ public static class JobmanHelperExtensions
         return false;
     }
 
-    public static DateTime WithSecond(this DateTime time)
+    public static DateTimeOffset WithSecond(this DateTimeOffset time)
     {
-        return new DateTime(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second);
+        return new DateTimeOffset(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second, time.Offset);
     }
 
     public static string Crop(this string str, int size, bool placeDots = false)
@@ -178,10 +178,10 @@ public static class JobmanHelperExtensions
         return placeDots ? cropped + "..." : cropped;
     }
 
-    public static DateTime Bigger(this IEnumerable<DateTime> dateTimes)
+    public static DateTimeOffset Bigger(this IEnumerable<DateTimeOffset> dateTimes)
     {
         if (dateTimes.Count() == 0)
-            return DateTime.MinValue;
+            return DateTimeOffset.MinValue;
 
         if (dateTimes.Count() == 1)
             return dateTimes.First();
@@ -189,36 +189,30 @@ public static class JobmanHelperExtensions
         return dateTimes.Max();
     }
 
-    public static DateTime Bigger(params DateTime[] dateTimes)
+    public static DateTimeOffset Bigger(params DateTimeOffset[] dateTimes)
     {
         return dateTimes.Bigger();
     }
 
-    public static T To<T>(this DataRow row, string columnName, bool throwExceptionIfNotExist = false)
+    public static DateTimeOffset ToDateTimeOffset(this object value)
     {
-        if (!row.Table.Columns.Contains(columnName))
-        {
-            if (throwExceptionIfNotExist)
-                throw new ArgumentNullException(columnName);
+        if (value == null || Convert.IsDBNull(value))
+            return default;
 
-            return default(T);
+        if (value is DateTimeOffset dateTimeOffset)
+            return dateTimeOffset;
+
+        if (value is DateTime dateTime)
+        {
+            if (dateTime.Kind == DateTimeKind.Unspecified)
+                dateTime = DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
+            return new DateTimeOffset(dateTime);
         }
 
-        object objValue = row[columnName];
-        if (Convert.IsDBNull(objValue))
-        {
-            if (throwExceptionIfNotExist)
-                throw new ArgumentNullException(columnName);
-
-            return default(T);
-        }
-
-        if (objValue is string strVal)
-            objValue = strVal?.Trim();
-
-        T value = (T)objValue;
-        return value;
+        DateTime converted = Convert.ToDateTime(value);
+        if (converted.Kind == DateTimeKind.Unspecified)
+            converted = DateTime.SpecifyKind(converted, DateTimeKind.Utc);
+        return new DateTimeOffset(converted);
     }
 
-    
 }

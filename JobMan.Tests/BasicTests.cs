@@ -79,6 +79,7 @@ namespace JobMan.Tests
 
             services.AddJobMan(opt =>
             {
+                opt.DelayedStart = false;
                 opt
                     //.UseSqlServerStorage("abc");
                     .AddPool("Pool1",
@@ -122,6 +123,7 @@ namespace JobMan.Tests
 
             services.AddJobMan(opt =>
             {
+                opt.DelayedStart = false;
                 opt.CleanJobsScheduleCron = null;
                 opt.UseStorage<InMemoryStorage>(null); //Different way to add storage
             });
@@ -139,7 +141,7 @@ namespace JobMan.Tests
             Thread.Sleep(1000);
 
             //Let's move our clocks forward one day
-            JobManGlobals.Time = new TestTimeResolver(DateTime.Now.AddDays(1));
+            JobManGlobals.Time = new TestTimeResolver(DateTimeOffset.UtcNow.AddDays(1));
 
             //Process work items
             Thread.Sleep(5000);
@@ -153,6 +155,7 @@ namespace JobMan.Tests
             Assert.Equal(WorkItemStatus.WaitingProcess, scheduledItem.Status);
 
             workServer.StopAsync(CancellationToken.None).Wait();
+            JobManGlobals.Time = new DefaultTimeResolver();
         }
 
     }

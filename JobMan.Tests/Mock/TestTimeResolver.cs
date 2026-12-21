@@ -1,21 +1,16 @@
 ﻿using JobMan.Factories;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace JobMan.Tests.Mock
 {
     internal class TestTimeResolver : DefaultTimeResolver
     {
-        DateTime time;
-        public override DateTime Now => time;
+        DateTimeOffset time;
+        public override DateTimeOffset Now => time;
 
-
-        public TestTimeResolver(DateTime time)
+        public TestTimeResolver(DateTimeOffset time)
         {
-            this.time = time;   
+            this.time = time;
         }
     }
 }

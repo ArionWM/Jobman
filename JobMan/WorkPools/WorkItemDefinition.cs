@@ -1,7 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-using System.Text;
 
 namespace JobMan
 {
@@ -11,8 +8,8 @@ namespace JobMan
         public Guid Schedule { get; set; }
         public long Id { get; set; }
         public string Pool { get; set; }
-        public DateTime LastExecuteTime { get; set; }
-        public DateTime NextExecuteTime { get; set; }
+        public DateTimeOffset LastExecuteTime { get; set; }
+        public DateTimeOffset NextExecuteTime { get; set; }
         public string Cron { get; set; }
         public InvokeData Data { get; set; }
 
@@ -39,8 +36,11 @@ namespace JobMan
             clone.NextExecuteTime = this.NextExecuteTime;
             clone.Cron = this.Cron;
             clone.Data = this.Data;
+            clone.Tag = this.Tag;
             clone.Status = this.Status;
             clone.ProcessTimeMs = this.ProcessTimeMs;
+            clone.Description = this.Description;
+            clone.RetryCount = this.RetryCount;
             return clone;
         }
     }

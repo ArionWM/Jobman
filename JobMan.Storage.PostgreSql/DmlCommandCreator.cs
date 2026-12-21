@@ -1,15 +1,10 @@
-﻿using System.Text.Json;
-using Npgsql;
+﻿using Npgsql;
 using NpgsqlTypes;
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace JobMan.Storage.PostgreSql;
 
 internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
-//TODO: Configuration? + schema name 
-//TODO: Locks + isolation 
 {
     protected readonly NpgsqlConnection connection;
     protected readonly NpgsqlTransaction transaction;
@@ -24,11 +19,10 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
         this.transaction = transaction;
     }
 
-    protected object SqlValue(DateTime dateTime)
+    protected object SqlValue(DateTimeOffset dateTime)
     {
         if (dateTime < JobmanHelperExtensions.MinDateTime)
             return Convert.DBNull;
-
         return dateTime;
     }
 
@@ -50,17 +44,16 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
     {
         NpgsqlCommand command = connection.CreateCommand();
         command.Transaction = this.transaction;
-        //command.CommandTimeout = this.CommandTimeout;
         return command;
     }
 
     public virtual NpgsqlCommand CreateInsert(IWorkItemDefinition workItemDefinition)
     {
         string sql =
-            @"INSERT INTO public.jm_jobs 
+            @"INSERT INTO public.jm_jobs
                     (Type
                     ,Schedule
-                    ,Pool                    
+                    ,Pool
                     ,Cron
                     ,LastExecuteTime
                     ,NextExecuteTime
@@ -77,30 +70,23 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
                     ,@nextExecuteTime
                     ,@status
                     ,@data
-                    ,@tag);
-
-                SELECT lastval();
+                    ,@tag)
+                RETURNING Id;
                 ";
-
-        
 
         NpgsqlCommand command = this.CreateCommand();
         command.CommandText = sql;
-
-
-
-        command.Parameters.Add("@type", NpgsqlDbType.Integer).Value = (int)SqlValue(workItemDefinition.Type);
+        command.Parameters.Add("@type", NpgsqlDbType.Integer).Value = (int)workItemDefinition.Type;
         command.Parameters.Add("@schedule", NpgsqlDbType.Uuid).Value = SqlValue(workItemDefinition.Schedule);
         command.Parameters.Add("@pool", NpgsqlDbType.Varchar).Value = SqlValue(workItemDefinition.Pool);
         command.Parameters.Add("@cron", NpgsqlDbType.Varchar).Value = SqlValue(workItemDefinition.Cron);
-        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(workItemDefinition.LastExecuteTime);
-        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(workItemDefinition.NextExecuteTime);
-        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)SqlValue(workItemDefinition.Status);
+        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(workItemDefinition.LastExecuteTime);
+        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(workItemDefinition.NextExecuteTime);
+        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)workItemDefinition.Status;
 
         string dataJson = JobManGlobals.WorkServerOptions.WorkItemDefinitionSerializer.ToJson(workItemDefinition.Data);
         command.Parameters.Add("@data", NpgsqlDbType.Text).Value = SqlValue(dataJson);
         command.Parameters.Add("@tag", NpgsqlDbType.Varchar).Value = SqlValue(workItemDefinition.Tag);
-
         return command;
     }
 
@@ -112,7 +98,7 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
                   SET
                     lastExecuteTime = @lastExecuteTime,
                     nextExecuteTime = @nextExecuteTime,
-					processTimeMs = @processTimeMs,
+                    processTimeMs = @processTimeMs,
                     retryCount = @retryCount,
                     Description = @description,
                     status = @status
@@ -120,22 +106,19 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
                     Id = @id;
                 ";
 
-        
-
         NpgsqlCommand command = this.CreateCommand();
         command.CommandText = sql;
-        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(workItemDefinition.LastExecuteTime);
-        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(workItemDefinition.NextExecuteTime);
+        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(workItemDefinition.LastExecuteTime);
+        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(workItemDefinition.NextExecuteTime);
         command.Parameters.Add("@processTimeMs", NpgsqlDbType.Bigint).Value = SqlValue(workItemDefinition.ProcessTimeMs);
         command.Parameters.Add("@retryCount", NpgsqlDbType.Integer).Value = SqlValue(workItemDefinition.RetryCount);
         command.Parameters.Add("@description", NpgsqlDbType.Text).Value = SqlValue(workItemDefinition.Description)?.ToString().Crop(200, true);
-        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)SqlValue(workItemDefinition.Status);
-        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = SqlValue(workItemDefinition.Id);
-
+        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)workItemDefinition.Status;
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = workItemDefinition.Id;
         return command;
     }
 
-    public virtual NpgsqlCommand CreateClean(WorkItemStatus status, DateTime maxTimeUtc)
+    public virtual NpgsqlCommand CreateClean(WorkItemStatus status, DateTimeOffset maxTimeUtc)
     {
         string sql =
             @"delete from public.jm_jobs
@@ -143,48 +126,40 @@ internal class PostgreDmlCommandCreator : IPostgreDmlCommandCreator
                 ";
         NpgsqlCommand command = this.CreateCommand();
         command.CommandText = sql;
-        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)SqlValue(status);
-        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(maxTimeUtc);
-
+        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = (int)status;
+        command.Parameters.Add("@lastExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(maxTimeUtc);
         return command;
     }
 
     public virtual NpgsqlCommand CreatePeek(int recordCount, string poolName)
     {
-        string _poolName = poolName.ToFriendly();
-
         string sql =
-            @$"
-
+            @"
 begin transaction;
 
-DROP TABLE IF EXISTS tmp_ids_{_poolName};
-CREATE TEMP TABLE tmp_ids_{_poolName} 
+DROP TABLE IF EXISTS tmp_jm_ids;
+CREATE TEMP TABLE tmp_jm_ids
 as
 select  Id
-from jm_jobs 
+from jm_jobs
 where Status = 10 and Pool = @pool and NextExecuteTime <= @nextExecuteTime
-limit 10
+limit @tcount
 FOR UPDATE;
 
-update jm_jobs set status = 14 /*Enqueuing*/ where Id in (select Id from tmp_ids_{_poolName});
+update jm_jobs set status = 14 /*Enqueuing*/ where Id in (select Id from tmp_jm_ids);
 
 select * from jm_jobs
-	inner join tmp_ids_{_poolName} as tid on tid.Id = jm_jobs.Id;
+    inner join tmp_jm_ids as tid on tid.Id = jm_jobs.Id;
 
-DROP TABLE IF EXISTS tmp_ids_{_poolName};     
+DROP TABLE IF EXISTS tmp_jm_ids;
 commit transaction;
-
                 ";
-
-        //where Id in (select Id from #tmp_ids)
 
         NpgsqlCommand command = this.CreateCommand();
         command.CommandText = sql;
-        command.Parameters.Add("@tcount", NpgsqlDbType.Integer).Value = SqlValue(recordCount);
+        command.Parameters.Add("@tcount", NpgsqlDbType.Integer).Value = recordCount;
         command.Parameters.Add("@pool", NpgsqlDbType.Varchar).Value = SqlValue(poolName);
-        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.Timestamp).Value = SqlValue(JobManGlobals.Time.Now);
-        //command.Parameters.Add("@status", NpgsqlDbType.Int).Value = SqlValue(WorkItemStatus.WaitingProcess);
+        command.Parameters.Add("@nextExecuteTime", NpgsqlDbType.TimestampTz).Value = SqlValue(JobManGlobals.Time.Now);
         return command;
     }
 
@@ -192,27 +167,42 @@ commit transaction;
     {
         string sql =
           @"
-                select 'ItemCount' as Caption, count(*) as Count from public.jm_jobs as ItemCounts 
+                select 'ItemCount' as Caption,
+                    case
+                        when coalesce(c.reltuples, -1) < 0 then (select count(*) from public.jm_jobs)
+                        else c.reltuples::bigint
+                    end as Count
+                from pg_class c
+                where c.oid = 'public.jm_jobs'::regclass
                 union
                 select 'WaitingItemCount' as Caption, count(*) as Count from public.jm_jobs as ItemCounts where Status = 10 /*WaitingProcess*/;
-
                 ";
-
-        /*
-         * //Performance problem 01..
-        select jobs.Status as [StatusValue], count(*) as [Count] 
-            from [jm_jobs] as jobs with(nolock)
-            group by jobs.Status
-
-
-         select statVals.Name as [Status], statVals.Value as [StatusValue], count(*) as [Count] 
-            from [jm_jobs] as jobs with(nolock)
-            inner join jm_enums_WorkItemStatuses as statVals with(nolock) on statVals.Value = jobs.Status
-            group by statVals.Name, statVals.Value
-         */
 
         NpgsqlCommand command = this.CreateCommand();
         command.CommandText = sql;
+        return command;
+    }
+
+    public NpgsqlCommand CreateClaim(long id)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText = @"update public.jm_jobs set Status = 16 where Id = @id and Status = 10; ";
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = id;
+        return command;
+    }
+
+    public NpgsqlCommand CreateRevertClaim(long id)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText = @"update public.jm_jobs set Status = 10 where Id = @id and Status = 16; ";
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = id;
+        return command;
+    }
+
+    public NpgsqlCommand CreateRecoverInterrupted()
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText = @"update public.jm_jobs set Status = 10 where Status in (14, 16, 20); ";
         return command;
     }
 }

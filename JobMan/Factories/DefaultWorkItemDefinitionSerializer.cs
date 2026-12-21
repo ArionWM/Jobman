@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Globalization;
+using System.Reflection;
 
 namespace JobMan;
 
@@ -41,6 +42,12 @@ public class DefaultWorkItemDefinitionSerializer : IWorkItemDefinitionSerializer
 
             if (!type.IsAssignableFrom(valueType))
             {
+                if (value is JsonElement jsonElement)
+                {
+                    data.ArgumentValues[i] = DeserializeJsonElement(jsonElement, type);
+                    continue;
+                }
+
                 // System.Text.Json does not support JObject, so handle as string
                 TypeConverter typeConverter = TypeDescriptor.GetConverter(type);
                 if (typeConverter.CanConvertFrom(valueType))
@@ -61,6 +68,46 @@ public class DefaultWorkItemDefinitionSerializer : IWorkItemDefinitionSerializer
         }
 
         return data;
+    }
+
+    object DeserializeJsonElement(JsonElement jsonElement, Type type)
+    {
+        Type deserializeType = type;
+        if (type.IsInterface || type.IsAbstract)
+        {
+            Type concreteType = FindConcreteType(type);
+            if (concreteType != null)
+                deserializeType = concreteType;
+        }
+
+        return JsonSerializer.Deserialize(jsonElement.GetRawText(), deserializeType, this.SerializerOptions);
+    }
+
+    Type FindConcreteType(Type type)
+    {
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException)
+            {
+                continue;
+            }
+
+            foreach (Type candidate in types)
+            {
+                if (candidate.IsAbstract || candidate.IsInterface || !type.IsAssignableFrom(candidate))
+                    continue;
+                if (candidate.GetConstructor(Type.EmptyTypes) == null)
+                    continue;
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     public string ToJson(InvokeData data)

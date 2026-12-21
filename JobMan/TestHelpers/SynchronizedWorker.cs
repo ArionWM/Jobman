@@ -92,10 +92,10 @@ namespace JobMan.TestHelpers
             }
             catch (Exception ex)
             {
-                if (sw.IsRunning)
-                    sw?.Stop();
+                if (sw != null && sw.IsRunning)
+                    sw.Stop();
 
-                this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, sw.ElapsedMilliseconds, workItem.Definition.RetryCount, true);
+                this.UpdateWorkItemExecutionState(workItem, WorkItemStatus.Fail, sw?.ElapsedMilliseconds ?? 0, workItem.Definition.RetryCount, true);
 
                 JobExecutionFilterFailureResult ffresult = this.WorkPool.Options.JobExecutionFilter.Failure(this, workItem, ex, workItem.Definition.RetryCount);
                 JobManGlobals.Server.Options.PolicyExecutor.ExecuteFailurePolicy(this, workItem, ex, workItem.Definition.RetryCount, ffresult);

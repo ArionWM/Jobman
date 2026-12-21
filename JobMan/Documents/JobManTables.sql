@@ -12,8 +12,8 @@ IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='jm_jobs' and xtype='U')
 		[Cron] nvarchar(40),
 		[Tag] nvarchar(40),
 
-		LastExecuteTime datetime,
-		NextExecuteTime datetime not null,
+		LastExecuteTime datetimeoffset,
+		NextExecuteTime datetimeoffset not null,
 
 		[Status] int not null,
 		[ProcessTimeMs] bigint,

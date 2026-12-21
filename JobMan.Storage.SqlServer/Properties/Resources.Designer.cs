@@ -113,5 +113,11 @@ namespace JobMan.Storage.SqlServer.Properties {
                 return ResourceManager.GetString("Update01Sql", resourceCulture);
             }
         }
+
+        internal static string Update02DateTimeOffsetSql {
+            get {
+                return ResourceManager.GetString("Update02DateTimeOffsetSql", resourceCulture);
+            }
+        }
     }
 }

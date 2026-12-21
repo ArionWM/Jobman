@@ -2,70 +2,131 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Text;
 
 namespace JobMan;
 public static class StorageExtensions
 {
-    public static IWorkItemDefinition MapToWorkItemDefinition(this DataRow row)
+    public static T GetField<T>(this IDataRecord record, string columnName, bool throwExceptionIfNotExist = false)
     {
-        IWorkItemDefinition workItemDefinition = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(); 
-        workItemDefinition.Id = row.To<long>(nameof(IWorkItemDefinition.Id));
-        workItemDefinition.Type = row.To<WorkItemType>(nameof(IWorkItemDefinition.Type));
-        workItemDefinition.Cron = row.To<string>(nameof(IWorkItemDefinition.Cron));
-        workItemDefinition.Tag = row.To<string>(nameof(IWorkItemDefinition.Tag));
-        workItemDefinition.LastExecuteTime = row.To<DateTime>(nameof(IWorkItemDefinition.LastExecuteTime));
-        workItemDefinition.NextExecuteTime = row.To<DateTime>(nameof(IWorkItemDefinition.NextExecuteTime));
-        workItemDefinition.Status = row.To<WorkItemStatus>(nameof(IWorkItemDefinition.Status));
-        workItemDefinition.ProcessTimeMs = row.To<long>(nameof(IWorkItemDefinition.ProcessTimeMs));
-        workItemDefinition.RetryCount = row.To<int>(nameof(IWorkItemDefinition.RetryCount));
+        int ordinal;
+        try
+        {
+            ordinal = record.GetOrdinal(columnName);
+        }
+        catch (IndexOutOfRangeException)
+        {
+            if (throwExceptionIfNotExist)
+                throw new ArgumentNullException(columnName);
+            return default;
+        }
 
-        string dataStr = row.To<string>(nameof(IWorkItemDefinition.Data));
+        if (record.IsDBNull(ordinal))
+        {
+            if (throwExceptionIfNotExist)
+                throw new ArgumentNullException(columnName);
+            return default;
+        }
 
+        object objValue = record.GetValue(ordinal);
+        if (objValue is string strVal)
+            objValue = strVal.Trim();
+
+        if (typeof(T) == typeof(DateTimeOffset))
+            return (T)(object)objValue.ToDateTimeOffset();
+
+        if (typeof(T).IsEnum)
+            return (T)Enum.ToObject(typeof(T), objValue);
+
+        Type targetType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        if (targetType != objValue.GetType() && objValue is IConvertible)
+            return (T)Convert.ChangeType(objValue, targetType);
+
+        return (T)objValue;
+    }
+
+    public static IWorkItemDefinition MapToWorkItemDefinition(this IDataRecord record)
+    {
+        IWorkItemDefinition workItemDefinition = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create();
+        workItemDefinition.Id = record.GetField<long>(nameof(IWorkItemDefinition.Id));
+        workItemDefinition.Schedule = record.GetField<Guid>(nameof(IWorkItemDefinition.Schedule));
+        workItemDefinition.Type = record.GetField<WorkItemType>(nameof(IWorkItemDefinition.Type));
+        workItemDefinition.Pool = record.GetField<string>(nameof(IWorkItemDefinition.Pool));
+        workItemDefinition.Cron = record.GetField<string>(nameof(IWorkItemDefinition.Cron));
+        workItemDefinition.Tag = record.GetField<string>(nameof(IWorkItemDefinition.Tag));
+        workItemDefinition.LastExecuteTime = record.GetField<DateTimeOffset>(nameof(IWorkItemDefinition.LastExecuteTime));
+        workItemDefinition.NextExecuteTime = record.GetField<DateTimeOffset>(nameof(IWorkItemDefinition.NextExecuteTime));
+        workItemDefinition.Status = record.GetField<WorkItemStatus>(nameof(IWorkItemDefinition.Status));
+        workItemDefinition.ProcessTimeMs = record.GetField<long>(nameof(IWorkItemDefinition.ProcessTimeMs));
+        workItemDefinition.RetryCount = record.GetField<int>(nameof(IWorkItemDefinition.RetryCount));
+        workItemDefinition.Description = record.GetField<string>(nameof(IWorkItemDefinition.Description));
+
+        string dataStr = record.GetField<string>(nameof(IWorkItemDefinition.Data));
         if (!string.IsNullOrWhiteSpace(dataStr))
             workItemDefinition.Data = JobManGlobals.WorkServerOptions.WorkItemDefinitionSerializer.FromJson(dataStr);
 
         return workItemDefinition;
     }
 
-    public static void MarkFail(IWorkItemStorage storage, DataRow row, string description)
+    public static void MarkFail(IWorkItemStorage storage, long id, string description)
     {
-        if (row == null)
-            throw new ArgumentNullException(nameof(row));
         if (string.IsNullOrWhiteSpace(description))
             throw new ArgumentNullException(nameof(description));
 
-        
-
         IWorkItemDefinition mock = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create();
-        mock.Id = row.To<long>(nameof(IWorkItemDefinition.Id), true);
+        mock.Id = id;
         mock.Status = WorkItemStatus.Fail;
         mock.Description = description;
         storage.UpdateStatus(mock);
     }
 
-    public static IWorkItemDefinition[] MapToWorkItemDefinitions(this DataTable table, IWorkItemStorage storage, ILogger logger)
+    public static IWorkItemDefinition[] MapToWorkItemDefinitions(this IDataReader reader, IWorkItemStorage storage, ILogger logger)
     {
         List<IWorkItemDefinition> items = new List<IWorkItemDefinition>();
-        foreach (DataRow row in table.Rows)
+        while (reader.Read())
+        {
+            long id = 0;
             try
             {
-                try
-                {
-                    items.Add(row.MapToWorkItemDefinition());
-                }
-                catch (Exception ex)
-                {
-
-                    logger.LogError(ex, ex.Message);
-                    MarkFail(storage, row, ex.Message);
-                }
+                id = reader.GetField<long>(nameof(IWorkItemDefinition.Id), true);
+                items.Add(reader.MapToWorkItemDefinition());
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, ex.Message);
+                if (id > 0)
+                    MarkFail(storage, id, ex.Message);
             }
+        }
 
         return items.ToArray();
+    }
+
+    public static T To<T>(this DataRow row, string columnName, bool throwExceptionIfNotExist = false)
+    {
+        if (!row.Table.Columns.Contains(columnName))
+        {
+            if (throwExceptionIfNotExist)
+                throw new ArgumentNullException(columnName);
+            return default;
+        }
+
+        object objValue = row[columnName];
+        if (Convert.IsDBNull(objValue))
+        {
+            if (throwExceptionIfNotExist)
+                throw new ArgumentNullException(columnName);
+            return default;
+        }
+
+        if (objValue is string strVal)
+            objValue = strVal?.Trim();
+
+        if (typeof(T) == typeof(DateTimeOffset))
+            return (T)(object)objValue.ToDateTimeOffset();
+
+        if (typeof(T).IsEnum)
+            return (T)Enum.ToObject(typeof(T), objValue);
+
+        return (T)objValue;
     }
 }

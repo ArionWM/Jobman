@@ -22,8 +22,8 @@ public interface IWorkItemDefinition
     string Pool { get; set; }
     string Cron { get; set; }
 
-    DateTime LastExecuteTime { get; set; }
-    DateTime NextExecuteTime { get; set; }
+    DateTimeOffset LastExecuteTime { get; set; }
+    DateTimeOffset NextExecuteTime { get; set; }
 
     InvokeData Data { get; set; }
 
@@ -72,6 +72,8 @@ public interface IWorkItemStorage : IDisposable
     void Set(IWorkItemDefinition workItemDefinition);
     void UpdateStatus(IWorkItemDefinition workItemDefinition);
     void Clean();
+    void RecoverInterruptedJobs();
+    bool TryClaimWaitingItem(long id);
 
     void RegisterDirectEnqueueCheck(IWorkPool workPool);
 
@@ -144,6 +146,7 @@ public interface IWorkPool : IDisposable
 
     WorkPoolStatus Status { get; }
     WorkPoolMetrics Metrics { get; }
+    Exception LastError { get; }
 
     Task StartAsync();
     Task StopAsync();
@@ -185,6 +188,8 @@ public interface IWorkServerOptions
     string CleanJobsScheduleCron { get; set; }
     bool DelayedStart { get; set; }
     int DelayedStartMilliseconds { get; set; }
+    TimeSpan CompletedJobRetention { get; set; }
+    TimeSpan FailedJobRetention { get; set; }
 }
 
 public interface IWorkServer : IHostedService, IDisposable
@@ -262,9 +267,9 @@ public interface ITypeResolver
 /// </summary>
 public interface ITimeResolver
 {
-    DateTime Now { get; }
+    DateTimeOffset Now { get; }
 
-    DateTime GetNextOccurrence(string cronExpression, DateTime startTime);
+    DateTimeOffset GetNextOccurrence(string cronExpression, DateTimeOffset startTime);
 }
 
 public interface IWorkItemDefinitionSerializer

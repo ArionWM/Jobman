@@ -38,9 +38,15 @@ namespace JobMan
 
         public int DelayedStartMilliseconds { get; set; }
 
+        public TimeSpan CompletedJobRetention { get; set; }
+
+        public TimeSpan FailedJobRetention { get; set; }
+
         public WorkServerOptions()
         {
             this.CleanJobsScheduleCron = "30 00 * * *";
+            this.CompletedJobRetention = TimeSpan.FromDays(1);
+            this.FailedJobRetention = TimeSpan.FromDays(7);
             this.TypeResolver = new DefaultTypeResolver(); //Bunları da DI servislerine çevirmeli mi? Hep ya da hiç?
             this.JobFactory = new DefaultJobFactory();
             this.WorkItemFactory = new DefaultWorkItemFactory();

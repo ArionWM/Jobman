@@ -2,57 +2,41 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
+using System.Linq;
 
 namespace JobMan
 {
     public class WorkPool : IWorkPool, IJobExecutionFilter
     {
-
-
         private bool disposedValue;
-        private DateTime _lastMetricUpdate = DateTime.MinValue;
+        private DateTimeOffset _lastMetricUpdate = DateTimeOffset.MinValue;
+        private int _bufferCount;
+        readonly object _bufferLock = new object();
 
         protected ConcurrentDictionary<Guid, IWorker> _workers = new ConcurrentDictionary<Guid, IWorker>();
-
         protected ConcurrentQueue<IWorkItem> _preProcessBuffer = new ConcurrentQueue<IWorkItem>();
-
         protected Thread _managerThread;
-
         protected Thread _metricsThread;
-
         protected IWorkServer _server;
         protected IWorker[] EnabledWorkers { get { return this.Workers.Where(wrk => wrk.Status != WorkerStatus.Terminated).ToArray(); } }
-        protected IWorker[] ActiveWorkers { get { return this.Workers.Where(wrk => wrk.Status != WorkerStatus.Terminated && wrk.Status != WorkerStatus.Stopped).ToArray(); } }
         protected ConcurrentQueue<IWorkItem> PreProcessBuffer => _preProcessBuffer;
-
         protected ILogger logger;
 
         public int Index { get; set; } = 1000;
-
         public IWorkPoolOptions Options { get; protected set; }
         public string Name { get; protected set; }
-
         public int EnabledWorkerCount { get { return this.Workers.Count(wrk => wrk.Status != WorkerStatus.Terminated && !wrk.IsDisposing); } }
-
         public IEnumerable<IWorker> Workers => _workers.Values;
-
-
-
-
         public WorkPoolStatus Status { get; protected set; }
         public WorkPoolMetrics Metrics { get; }
-
-
+        public Exception LastError { get; protected set; }
         public event Action<IWorkPool> MetricsUpdated;
+
+        int BufferCount => Volatile.Read(ref _bufferCount);
 
         public WorkPool(IWorkServer server, IWorkPoolOptions options)
         {
             this.logger = JobManGlobals.LoggerFactory.CreateLogger<WorkPool>();
-
             this._server = server;
             this.Options = options;
             this.Name = options.Name;
@@ -70,13 +54,13 @@ namespace JobMan
             _metricsThread.Start();
 
             this.Metrics.DataShift += Metrics_DataShift;
-
             this.CheckStorage();
         }
 
         public void EnqueueDirect(IWorkItem item)
         {
             this.PreProcessBuffer.Enqueue(item);
+            Interlocked.Increment(ref _bufferCount);
         }
 
         public bool CanEnqueueDirect(IWorkItemDefinition item)
@@ -84,38 +68,25 @@ namespace JobMan
 #if DEBUG
             this.logger.LogDebug($"Workpool / CanEnqueueDirect ({this.Name}); {item.Id} / {item.Data.MethodName}");
 #endif
-
-
-            if (this.PreProcessBuffer.Count < this.Options.PreProcessBufferLenght && item.Pool == this.Name)
+            lock (this._bufferLock)
             {
-
-#if DEBUG
-                this.logger.LogDebug($"Workpool / CanEnqueueDirect ({this.Name}); taken");
-#endif
-
-                item.Status = WorkItemStatus.Enqueued;
-
-                IWorkItem witem = this._server.Options.WorkItemFactory.Create(item);
-                this.EnqueueDirect(witem);
-
-                return true;
+                if (this.Status == WorkPoolStatus.Active && this.BufferCount < this.Options.PreProcessBufferLenght && item.Pool == this.Name)
+                {
+                    item.Status = WorkItemStatus.Enqueued;
+                    IWorkItem witem = this._server.Options.WorkItemFactory.Create(item);
+                    this.EnqueueDirect(witem);
+                    return true;
+                }
             }
-            else
-            {
 
-#if DEBUG
-                this.logger.LogDebug($"Workpool / CanEnqueueDirect ({this.Name}); not taken");
-#endif
-
-                return false;
-            }
+            return false;
         }
 
         protected void CheckPreProcessBuffer()
         {
-            if (this.PreProcessBuffer.Count < this.Options.PreProcessBufferLenght)
+            if (this.BufferCount < this.Options.PreProcessBufferLenght)
             {
-                int diff = this.Options.PreProcessBufferLenght - this.PreProcessBuffer.Count;
+                int diff = this.Options.PreProcessBufferLenght - this.BufferCount;
                 IWorkItemDefinition[] items = this.Options.Storage.PeekOrWait(diff, this.Options.Name, Convert.ToInt32(this.Options.IdlePeriod.TotalMilliseconds), CancellationToken.None);
                 foreach (IWorkItemDefinition item in items)
                     try
@@ -123,19 +94,17 @@ namespace JobMan
 #if DEBUG
                         this.logger.LogDebug($"Workpool ({this.Name}), peek from storage: {item.Id}");
 #endif
-
                         IWorkItem witem = this._server.Options.WorkItemFactory.Create(item);
-                        this.PreProcessBuffer.Enqueue(witem);
+                        this.EnqueueDirect(witem);
                     }
                     catch (Exception ex)
                     {
-                        //TODO: Log
+                        this.logger.LogError(ex, $"Workpool ({this.Name}), peek create failed; {item.Id}");
                         this.DoFail(item, ex);
                     }
-
             }
 
-            this.Metrics.SetWaiting(this.PreProcessBuffer.Count);
+            this.Metrics.SetWaiting(this.BufferCount);
         }
 
         protected async Task DoMetricsUpdatedEvent()
@@ -147,9 +116,9 @@ namespace JobMan
         protected void DoFail(IWorkItemDefinition itemDefinition, Exception ex)
         {
             this.logger.LogError(ex, $"Workpool ({this.Name}), FAIL; {itemDefinition.Id}");
-
             itemDefinition.Status = WorkItemStatus.Fail;
-            itemDefinition.Description = ex.Message;
+            if (itemDefinition.Description != "ExecutionTimeout")
+                itemDefinition.Description = ex.Message;
             this.Options.Storage.UpdateStatus(itemDefinition);
         }
 
@@ -160,34 +129,23 @@ namespace JobMan
 
         protected IWorker AddWorker()
         {
-#if DEBUG
-            this.logger.LogDebug($"Workpool ({this.Name}), peek from storage; creating new worker (available: {this._workers.Count})");
-#endif
-
             IWorker worker = new Worker(this, this.Options.Priority);
             this._workers.TryAdd(worker.Id, worker);
-
             worker.Start();
             return worker;
         }
 
-        protected async void RemoveWorker(IWorker worker)
+        protected void RemoveWorker(IWorker worker)
         {
             try
             {
-#if DEBUG
-                this.logger.LogDebug($"Workpool ({this.Name}), peek from storage; removing worker: {worker.Id}");
-#endif
-
-
-                worker.DisposeAsync().Wait();
+                worker.DisposeAsync().GetAwaiter().GetResult();
                 this._workers.TryRemove(worker.Id, out _);
-                //if (!this._workers.TryRemove(worker.Id, out _))
-                //    throw new InvalidOperationException("Worker can't remove"); //
             }
-            finally
+            catch (Exception ex)
             {
-                await Task.CompletedTask;
+                this.LastError = ex;
+                this.logger.LogError(ex, $"Workpool ({this.Name}), RemoveWorker failed; {worker.Id}");
             }
         }
 
@@ -214,20 +172,18 @@ namespace JobMan
         {
             if (_lastMetricUpdate != JobManGlobals.Time.Now.WithSecond())
             {
-
                 this.Metrics.WorkerCount = this.Workers.Count(wrk => wrk.Status.IsActive());
                 this.Metrics.Status = this.Status;
-                _ = this.Metrics.Add(0, 0, this._preProcessBuffer.Count);
+                _ = this.Metrics.Add(0, 0, this.BufferCount);
                 _lastMetricUpdate = JobManGlobals.Time.Now.WithSecond();
             }
         }
 
         protected void ManagerThread()
         {
-            try
+            while (this.Status != WorkPoolStatus.Terminated)
             {
-                //TODO: Lock/SingleRun
-                while (this.Status != WorkPoolStatus.Terminated)
+                try
                 {
                     if (this.Status == WorkPoolStatus.Active)
                     {
@@ -241,33 +197,32 @@ namespace JobMan
                     else
                         Thread.Sleep(50);
                 }
-            }
-            catch (Exception ex)
-            {
-                Thread.Sleep(1000);
-                //TODO: Log !!!
+                catch (Exception ex)
+                {
+                    this.LastError = ex;
+                    this.logger.LogError(ex, $"Workpool ({this.Name}), ManagerThread");
+                    Thread.Sleep(1000);
+                }
             }
         }
 
         protected void MetricsThread()
         {
-            try
+            while (this.Status != WorkPoolStatus.Terminated)
             {
-                while (this.Status != WorkPoolStatus.Terminated)
+                try
                 {
-
                     this.UpdateMetrics();
                     Thread.Sleep(2000);
                 }
-            }
-            catch (Exception ex)
-            {
-                //Thread.Sleep(1000);
-                //TODO: Log !!!
+                catch (Exception ex)
+                {
+                    this.LastError = ex;
+                    this.logger.LogError(ex, $"Workpool ({this.Name}), MetricsThread");
+                    Thread.Sleep(1000);
+                }
             }
         }
-
-        object _testLocker = new object();
 
         public IWorkItem GetWorkItemOrWait(CancellationToken cancellationToken)
         {
@@ -276,27 +231,22 @@ namespace JobMan
 
             do
             {
-                lock (_testLocker)
+                if (this.PreProcessBuffer.TryDequeue(out IWorkItem wItem))
                 {
-                    if (this.PreProcessBuffer.Count > 0)
-                    {
-                        IWorkItem wItem;
-                        if (this.PreProcessBuffer.TryDequeue(out wItem))
-                            return wItem;
-                    }
+                    Interlocked.Decrement(ref _bufferCount);
+                    return wItem;
                 }
 
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.IsCancellationRequested)
+                    return null;
 
                 if (this.Status != WorkPoolStatus.Active)
                     return null;
 
                 if (cancellationToken.WaitHandle.WaitOne(100))
                     return null;
-
             }
             while (true);
-
         }
 
         public void UpdateStatus(IWorkItem workItem)
@@ -306,10 +256,6 @@ namespace JobMan
 
         public async Task StartAsync()
         {
-#if DEBUG
-            this.logger.LogDebug($"Workpool ({this.Name}), starting");
-#endif
-
             if (this.Status != WorkPoolStatus.Active)
             {
                 this.Status = WorkPoolStatus.Active;
@@ -318,9 +264,7 @@ namespace JobMan
                     throw new InvalidOperationException("Storage is not set");
 
                 this._server.Options.JobExecutionFilter.Add(this);
-
                 this.Options.Storage.RegisterDirectEnqueueCheck(this);
-
                 this.CheckWorkers();
                 this.UpdateMetrics();
             }
@@ -330,56 +274,45 @@ namespace JobMan
 
         public async Task StopAsync()
         {
-#if DEBUG
-            this.logger.LogDebug($"Workpool ({this.Name}), stopping");
-#endif
-
             this.Status = WorkPoolStatus.WaitingStop;
-            bool allStopped = false;
-            do
-            {
-                Thread.Sleep(50);
+            this.ReturnBufferedItemsToStorage();
 
-                if (this.PreProcessBuffer.Count > 0)
-                {
-                    //Do nothing
-                }
-                else
-                {
-                    foreach (IWorker worker in this.EnabledWorkers)
-                    {
-                        _ = worker.StopAsync();
-                    }
+            foreach (IWorker worker in this.EnabledWorkers)
+                await worker.StopAsync();
 
-                    allStopped = this.Workers.All(wrk => wrk.Status == WorkerStatus.Stopped);
-                }
-            }
-            while (!allStopped);
-            await Task.CompletedTask;
+            while (!this.Workers.All(wrk => wrk.Status == WorkerStatus.Stopped || wrk.Status == WorkerStatus.Terminated))
+                await Task.Delay(50);
 
             this._server.Options.JobExecutionFilter.Remove(this);
             this.Status = WorkPoolStatus.Stopped;
             this.UpdateMetrics();
-
         }
 
+        void ReturnBufferedItemsToStorage()
+        {
+            while (this.PreProcessBuffer.TryDequeue(out IWorkItem workItem))
+            {
+                Interlocked.Decrement(ref _bufferCount);
+                workItem.Definition.Status = WorkItemStatus.WaitingProcess;
+                this.Options.Storage.UpdateStatus(workItem.Definition);
+            }
+        }
 
         public void PreExecute(IWorker worker, IWorkItem item)
         {
-
         }
 
         public void PostExecute(IWorker worker, IWorkItem item)
         {
             if (worker.WorkPool == this)
-                _ = this.Metrics.Add(1, 0, this._preProcessBuffer.Count);
+                _ = this.Metrics.Add(1, 0, this.BufferCount);
         }
 
         public void Failure(IWorker worker, IWorkItem item, Exception ex, int retryCount, ref JobExecutionFilterFailureResult filterFailureResult)
         {
             if (worker.WorkPool == this)
             {
-                _ = this.Metrics.Add(0, 1, this._preProcessBuffer.Count);
+                _ = this.Metrics.Add(0, 1, this.BufferCount);
                 this.DoFail(item.Definition, ex);
             }
         }
@@ -390,7 +323,6 @@ namespace JobMan
             {
                 if (disposing)
                 {
-                    // TODO: dispose managed state (managed objects)
                     this.Status = WorkPoolStatus.Terminated;
                     _managerThread.Join();
                     _metricsThread.Join();

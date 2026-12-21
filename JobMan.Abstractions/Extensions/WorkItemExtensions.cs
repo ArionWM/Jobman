@@ -19,8 +19,8 @@ public static class WorkItemExtensions
         if (string.IsNullOrWhiteSpace(definition.Cron))
             throw new InvalidOperationException($"Cron can't be empty ({definition.Id})");
 
-        DateTime startTime = JobmanHelperExtensions.Bigger(JobManGlobals.Time.Now, definition.LastExecuteTime);
-        DateTime next = JobManGlobals.Time.GetNextOccurrence(definition.Cron, startTime);
+        DateTimeOffset startTime = JobmanHelperExtensions.Bigger(JobManGlobals.Time.Now, definition.LastExecuteTime);
+        DateTimeOffset next = JobManGlobals.Time.GetNextOccurrence(definition.Cron, startTime);
         definition.NextExecuteTime = next;
         return definition;
     }

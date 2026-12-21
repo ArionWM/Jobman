@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace JobMan.Policies
 {
@@ -15,7 +13,6 @@ namespace JobMan.Policies
             if (filterFailureResult.Handled)
                 return;
 
-            //int _retryCount = retryCount + 1;
             filterFailureResult.ReTry = retryCount < ePol.FailureRetryCount;
         }
 
@@ -26,7 +23,7 @@ namespace JobMan.Policies
                 IExecutionPolicy ePol = worker.WorkPool.Options.ExecutionPolicy;
 
                 int delayMs = 100;
-                if (ePol.FailureRetryWaitTimes != null || ePol.FailureRetryWaitTimes.Length > 1)
+                if (ePol.FailureRetryWaitTimes != null && ePol.FailureRetryWaitTimes.Length > 0)
                 {
                     if (ePol.FailureRetryWaitTimes.Length > item.Definition.RetryCount - 1)
                         delayMs = ePol.FailureRetryWaitTimes[item.Definition.RetryCount - 1];
@@ -34,30 +31,18 @@ namespace JobMan.Policies
                         delayMs = ePol.FailureRetryWaitTimes.Last();
                 }
 
-                item.Definition.Status = WorkItemStatus.Enqueuing;
+                item.Definition.Status = WorkItemStatus.WaitingProcess;
+                item.Definition.NextExecuteTime = JobManGlobals.Time.Now.AddMilliseconds(delayMs);
                 worker.WorkPool.UpdateStatus(item);
-
-                Thread.Sleep(delayMs);
-
-                //item.Definition.RetryCount++;
-                item.Definition.Status = WorkItemStatus.Enqueued;
-                worker.WorkPool.UpdateStatus(item);
-                worker.WorkPool.EnqueueDirect(item);
-            }
-            else
-            {
-                //Do nothing
             }
         }
 
         public void PostExecute(IWorker worker, IWorkItem item)
         {
-
         }
 
         public void PreExecute(IWorker worker, IWorkItem item)
         {
-
         }
     }
 }

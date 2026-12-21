@@ -2,16 +2,14 @@
 using JobMan.Storage.MemoryStorage;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace JobMan;
 
 public class WorkServer : IWorkServer
 {
     private bool disposed;
-
 
     protected CancellationTokenSource managementThreadCancellationTokenSource;
     protected Thread managementThread;
@@ -31,11 +29,9 @@ public class WorkServer : IWorkServer
     public WorkServer(IWorkServerOptions options, ILogger<WorkServer> logger)
     {
         this.Name = Environment.MachineName;
-        //this._logger = logger;
         this.Options = options;
         this.Metrics = new WorkServerMetrics(this.Name);
         this.logger = logger;
-
         this.Setup();
     }
 
@@ -63,57 +59,48 @@ public class WorkServer : IWorkServer
         }
 
         this.Options.UseInMemoryStorage();
-
         this.Storages = this.pools.Select(pool => pool.Options.Storage).Distinct().ToArray();
 
         if (!string.IsNullOrWhiteSpace(this.Options.CleanJobsScheduleCron))
             this.Schedule(() => HelperJobContainer.Clean(), this.Options.CleanJobsScheduleCron);
-
-        this.managementThread = new Thread(this.ManagementThread);
-
     }
 
-    protected void StartInternal()
+    protected async Task StartInternal()
     {
+        foreach (IWorkItemStorage storage in this.Storages)
+            storage.RecoverInterruptedJobs();
+
         List<Task> tasks = new List<Task>();
         foreach (IWorkPool workPool in this.pools)
             tasks.Add(workPool.StartAsync());
 
-        var _this = this;
-
         this.managementThreadCancellationTokenSource = new CancellationTokenSource();
-
-        _ = Task.Run(() =>
-        {
-            _this.managementThread.Start(this.managementThreadCancellationTokenSource.Token);
-        });
+        this.managementThread = new Thread(this.ManagementThread);
+        this.managementThread.IsBackground = true;
+        this.managementThread.Start(this.managementThreadCancellationTokenSource.Token);
 
         this.Status = WorkServerStatus.Active;
         this.UpdateMetrics();
 
-        Task.WhenAll(tasks.ToArray());
+        await Task.WhenAll(tasks.ToArray());
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        //TODO: Implement CancellationToken cancellationToken
         if (this.Status == WorkServerStatus.Active)
             throw new InvalidOperationException("WorkServer is already running.");
 
         if (this.Options.DelayedStart)
         {
-            await Task.Delay(this.Options.DelayedStartMilliseconds).ContinueWith(t => this.StartInternal());
+            await Task.Delay(this.Options.DelayedStartMilliseconds, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
         }
-        else
-        {
-            this.StartInternal();
-        }
+
+        await this.StartInternal();
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        //TODO: Implement CancellationToken cancellationToken
-
         if (this.Status == WorkServerStatus.Stopped || this.Status == WorkServerStatus.Terminated)
             throw new InvalidOperationException("WorkServer is already stopped or terminated.");
 
@@ -126,9 +113,9 @@ public class WorkServer : IWorkServer
         tasks.Add(
             Task.Run(() =>
             {
-                this.managementThreadCancellationTokenSource.Cancel();
-                this.managementThread.Join();
-            }));
+                this.managementThreadCancellationTokenSource?.Cancel();
+                this.managementThread?.Join();
+            }, cancellationToken));
 
         await Task.WhenAll(tasks.ToArray());
         this.Status = WorkServerStatus.Stopped;
@@ -161,7 +148,6 @@ public class WorkServer : IWorkServer
         workPool.Options.Storage.Set(workItemDefinition);
     }
 
-
     protected void WorkPool_MetricsUpdated(IWorkPool pool)
     {
         ProcessDataSample sample = pool.Metrics.GetLast();
@@ -187,7 +173,6 @@ public class WorkServer : IWorkServer
         }
         catch (Exception ex)
         {
-            //Do nothing
             this.logger.LogError(ex, "UpdateMetrics");
         }
     }
@@ -223,30 +208,13 @@ public class WorkServer : IWorkServer
     {
         if (!disposed)
         {
-            if (disposing)
-            {
-                
-            }
-
-            //TODO: dispose sub objects
-
-
             disposed = true;
         }
     }
 
-    // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-    // ~WorkServer()
-    // {
-    //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-    //     Dispose(disposing: false);
-    // }
-
     public void Dispose()
     {
-        // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
         Dispose(disposing: true);
         GC.SuppressFinalize(this);
     }
-
 }

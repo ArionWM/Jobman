@@ -82,8 +82,8 @@ namespace JobMan.Tests
 
                 services.AddJobMan(opt =>
                 {
+                    opt.DelayedStart = false;
                     opt.CleanJobsScheduleCron = null;
-                    opt.WorkPoolFactory = new SynchronizedWorkPoolFactory();
                     opt.DefaultPolicy.FailureRetryCount = 4;
                     opt.DefaultPolicy.FailureRetryWaitTimes = new int[] { 100 };
                     opt.UseStorage<InMemoryStorage>(null); //Different way to add storage
@@ -97,14 +97,20 @@ namespace JobMan.Tests
                 Assert.NotNull(workServer);
                 Assert.Single(workServer.Pools);
 
+                InMemoryStorage existingStorage = workServer.Pools[0].Options.Storage as InMemoryStorage;
+                existingStorage?.ClearAll();
+                JobManGlobals.Time = new JobMan.Factories.DefaultTimeResolver();
+
                 workServer.StartAsync(CancellationToken.None).Wait();
 
                 workServer.Enqueue(() => SampleFailureAction1("Exception1"));
 
-                Thread.Sleep(5000);
+                Thread.Sleep(8000);
 
                 Assert.Equal(4, filter.LastWorkItem.Definition.RetryCount);
 
+                InMemoryStorage storage = workServer.Pools[0].Options.Storage as InMemoryStorage;
+                storage?.ClearAll();
                 workServer.StopAsync(CancellationToken.None).Wait();
 
             }

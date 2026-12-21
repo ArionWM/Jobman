@@ -1,16 +1,26 @@
-﻿using NCrontab;
-using System;
+﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Text;
 
 namespace JobMan
 {
     public class DefaultWorkItemDefinitionFactory : IWorkItemDefinitionFactory
     {
         private static readonly ParameterExpression UnusedParameterExpr = Expression.Parameter(typeof(object), "_unused");
+        private readonly ConcurrentDictionary<MethodInfo, CachedMethodMetadata> _methodCache = new ConcurrentDictionary<MethodInfo, CachedMethodMetadata>();
+        private readonly ConcurrentDictionary<Expression, Func<object>> _valueGetterCache = new ConcurrentDictionary<Expression, Func<object>>();
+
+        protected class CachedMethodMetadata
+        {
+            public Type ParentClassType { get; set; }
+            public MethodInfo MethodInfo { get; set; }
+            public ParameterInfo[] Parameters { get; set; }
+            public string[] ParameterTypeNames { get; set; }
+            public JobDefinitionAttributeBase[] JobDefinitionAttributes { get; set; }
+        }
 
         protected struct ExpressionMetadata
         {
@@ -21,7 +31,6 @@ namespace JobMan
             public object[] Values;
             public JobDefinitionAttributeBase[] JobDefinitionAttributes;
         }
-
 
         protected virtual void ValidateParameterType(ParameterInfo parameterInfo)
         {
@@ -35,6 +44,7 @@ namespace JobMan
                 type = type.GetGenericArguments()[0];
             }
         }
+
         protected virtual void ValidateParameters(ParameterInfo[] parameters)
         {
             foreach (ParameterInfo parameter in parameters)
@@ -55,8 +65,6 @@ namespace JobMan
 
         protected virtual void ValidateMethodInfo(MethodInfo methodInfo)
         {
-            //Async methods?
-
             if (methodInfo.IsAbstract || !methodInfo.IsPublic || methodInfo.ContainsGenericParameters)
                 throw new NotSupportedException($"Abstract, instance, generic or 'non public' methods not supported. Only public static metods alloved. ('{methodInfo.DeclaringType.FullName}' / '{methodInfo.Name}')");
         }
@@ -67,43 +75,47 @@ namespace JobMan
             {
                 return constantExpression.Value;
             }
-            else
+
+            Func<object> getter = _valueGetterCache.GetOrAdd(expression, exp =>
             {
-                var lambda = Expression.Lambda<Func<object, object>>(Expression.Convert(expression, typeof(object)), UnusedParameterExpr);
-                Func<object, object> func = lambda.Compile();
-                object value = func(null);
-                return value;
-            }
+                var lambda = Expression.Lambda<Func<object>>(Expression.Convert(exp, typeof(object)));
+                return lambda.Compile();
+            });
+            return getter();
         }
 
+        protected virtual CachedMethodMetadata GetCachedMethodMetadata(MethodInfo methodInfo)
+        {
+            return _methodCache.GetOrAdd(methodInfo, mi =>
+            {
+                ValidateMethodInfo(mi);
+                ParameterInfo[] parameters = mi.GetParameters();
+                ValidateParameters(parameters);
+                return new CachedMethodMetadata
+                {
+                    ParentClassType = mi.DeclaringType,
+                    MethodInfo = mi,
+                    Parameters = parameters,
+                    ParameterTypeNames = GetParameterTypeNames(parameters),
+                    JobDefinitionAttributes = mi.GetCustomAttributes<JobDefinitionAttributeBase>().ToArray()
+                };
+            });
+        }
 
         protected virtual ExpressionMetadata ProcessExpression(Expression<Action> expression)
         {
             MethodCallExpression methodCallExpression = expression.Body as MethodCallExpression ?? throw new InvalidOperationException("MethodCallExpression required");
-
-            ValidateMethodInfo(methodCallExpression.Method);
-
-            Type type = methodCallExpression.Method.DeclaringType;
-            MethodInfo methodInfo = methodCallExpression.Method;
-
-            ParameterInfo[] parameters = methodInfo.GetParameters();
-
-            ValidateParameters(parameters);
-
+            CachedMethodMetadata cached = GetCachedMethodMetadata(methodCallExpression.Method);
             IEnumerable<object> values = methodCallExpression.Arguments.Select(exp => GetExpressionValue(exp));
-            IEnumerable<JobDefinitionAttributeBase> jobDefinitionAttributes = methodInfo.GetCustomAttributes<JobDefinitionAttributeBase>();
-
-            //TODO: Cache attributes and parameter types?
 
             ExpressionMetadata em = new ExpressionMetadata()
             {
                 MethodCallExpression = methodCallExpression,
-                ParentClassType = type,
-                MethodInfo = methodInfo,
-                Parameters = parameters,
+                ParentClassType = cached.ParentClassType,
+                MethodInfo = cached.MethodInfo,
+                Parameters = cached.Parameters,
                 Values = values.ToArray(),
-                JobDefinitionAttributes = jobDefinitionAttributes.ToArray()
-
+                JobDefinitionAttributes = cached.JobDefinitionAttributes
             };
 
             return em;
@@ -111,8 +123,8 @@ namespace JobMan
 
         protected virtual InvokeData ToInvokeData(ExpressionMetadata em)
         {
-            string[] parameterTypeNames = GetParameterTypeNames(em.Parameters);
-            InvokeData invokeData = new InvokeData(em.ParentClassType.FullName, em.MethodInfo.Name, parameterTypeNames, em.Values);
+            CachedMethodMetadata cached = GetCachedMethodMetadata(em.MethodInfo);
+            InvokeData invokeData = new InvokeData(em.ParentClassType.FullName, em.MethodInfo.Name, cached.ParameterTypeNames, em.Values);
             return invokeData;
         }
 
@@ -128,7 +140,6 @@ namespace JobMan
         {
             if (string.IsNullOrWhiteSpace(itemDefinition.Pool))
                 itemDefinition.Pool = WorkPoolOptions.POOL_DEFAULT;
-
         }
 
         public virtual IWorkItemDefinition Create()
@@ -136,14 +147,14 @@ namespace JobMan
             return new WorkItemDefinition();
         }
 
-        protected virtual IWorkItemDefinition Create(Expression<Action> expression, string poolName, WorkItemType type, string cron, DateTime nextExecute, string tag)
+        protected virtual IWorkItemDefinition Create(Expression<Action> expression, string poolName, WorkItemType type, string cron, DateTimeOffset nextExecute, string tag)
         {
             ExpressionMetadata em = ProcessExpression(expression);
             InvokeData invokeData = ToInvokeData(em);
 
             WorkItemDefinition workItemDefinition = new WorkItemDefinition()
             {
-                Id = 0,// GetNextId(),
+                Id = 0,
                 Pool = poolName,
                 Data = invokeData,
                 Cron = cron,
@@ -154,9 +165,7 @@ namespace JobMan
             };
 
             this.CallFilters(em, workItemDefinition);
-
             this.CheckDefaults(em, workItemDefinition);
-
             this.Validate(workItemDefinition);
 
             return workItemDefinition;
@@ -164,23 +173,18 @@ namespace JobMan
 
         public virtual IWorkItemDefinition Create(Expression<Action> expression, string poolName = null, string tag = null)
         {
-            IWorkItemDefinition workItemDefinition = Create(expression, poolName, WorkItemType.SingleRun, null, JobManGlobals.Time.Now, tag);
-            return workItemDefinition;
+            return Create(expression, poolName, WorkItemType.SingleRun, null, JobManGlobals.Time.Now, tag);
         }
 
         public virtual IWorkItemDefinition Create(Expression<Action> expression, TimeSpan runAfter, string poolName = null, string tag = null)
         {
-            IWorkItemDefinition workItemDefinition = Create(expression, poolName, WorkItemType.SingleRun, null, JobManGlobals.Time.Now.Add(runAfter), tag);
-            return workItemDefinition;
-
+            return Create(expression, poolName, WorkItemType.SingleRun, null, JobManGlobals.Time.Now.Add(runAfter), tag);
         }
 
         public virtual IWorkItemDefinition Create(Expression<Action> expression, string cronExpression, string poolName = null, string tag = null)
         {
-            DateTime nextExecute = JobManGlobals.Time.GetNextOccurrence(cronExpression, JobManGlobals.Time.Now);
-            IWorkItemDefinition workItemDefinition = Create(expression, poolName, WorkItemType.RecurrentRun, cronExpression, nextExecute, tag);
-            return workItemDefinition;
-
+            DateTimeOffset nextExecute = JobManGlobals.Time.GetNextOccurrence(cronExpression, JobManGlobals.Time.Now);
+            return Create(expression, poolName, WorkItemType.RecurrentRun, cronExpression, nextExecute, tag);
         }
 
         public virtual void Validate(IWorkItemDefinition wiDef)
@@ -207,5 +211,4 @@ namespace JobMan
                 throw new InvalidDataException($"InvokeData information required");
         }
     }
-
 }

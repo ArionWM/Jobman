@@ -95,5 +95,11 @@ namespace JobMan.Storage.PostgreSql.Properties {
                 return ResourceManager.GetString("SchemaPostgreSql", resourceCulture);
             }
         }
+
+        internal static string Update01TimestamptzSql {
+            get {
+                return ResourceManager.GetString("Update01TimestamptzSql", resourceCulture);
+            }
+        }
     }
 }

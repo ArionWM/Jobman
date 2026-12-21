@@ -1,304 +1,207 @@
-﻿using System;
+﻿using Microsoft.Extensions.Logging;
+using Npgsql;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Data;
-using System.Text;
-using System.Diagnostics;
-using Microsoft.Extensions.Logging;
-using Npgsql;
+using System.Linq;
 
 namespace JobMan.Storage.PostgreSql;
-
-//TODO: SqlStorage options
-
-
 
 internal class PostgreSqlNativeStorage : IWorkItemStorage
 {
     private bool disposedValue;
-    private object _locker = new object();
-
-    internal NpgsqlConnection Connection { get; set; }
-    internal IPostgreDmlCommandCreator DmlCommandCreator { get; set; }
+    readonly string _connectionString;
     readonly ConcurrentDictionary<Guid, IWorkItemDefinition> _schedules = new ConcurrentDictionary<Guid, IWorkItemDefinition>();
+    readonly object _scheduleLock = new object();
+    readonly object _directEnqueueLock = new object();
     internal ConcurrentDictionary<Guid, IWorkItemDefinition> Schedules => _schedules;
-
     protected HashSet<IWorkPool> _directEnqueueCheckRegisteredWps = new HashSet<IWorkPool>();
-
     protected ILogger logger;
 
     public PostgreSqlNativeStorage(string connectionString)
     {
         this.logger = JobManGlobals.LoggerFactory.CreateLogger<PostgreSqlNativeStorage>();
-
         NpgsqlConnectionStringBuilder builder = new NpgsqlConnectionStringBuilder(connectionString);
-        if (builder.MaxPoolSize == 0)
-        {
-            builder.MaxPoolSize = 100;
-            builder.MinPoolSize = 10;
-        }
-
-        this.Connection = new NpgsqlConnection(builder.ToString());
-        this.DmlCommandCreator = new PostgreDmlCommandCreator(this.Connection); //TODO: Transaction?
-
+        this._connectionString = builder.ToString();
         this.CheckTables();
+    }
+
+    NpgsqlConnection OpenConnection()
+    {
+        NpgsqlConnection connection = new NpgsqlConnection(this._connectionString);
+        connection.Open();
+        return connection;
     }
 
     private void CheckTables()
     {
         this.logger.LogInformation($"PostgreSqlNativeStorage; checking schema");
-
-        string sql = Properties.Resources.SchemaPostgreSql;
-        string[] parts = sql.Split("GO;");
-
-        this.CheckConnectionState();
-
-        foreach (var sqlpart in parts)
+        using (NpgsqlConnection connection = this.OpenConnection())
         {
-            using (NpgsqlCommand command = this.DmlCommandCreator.CreateCommand())
+            PostgreDmlCommandCreator creator = new PostgreDmlCommandCreator(connection);
+            string sql = Properties.Resources.SchemaPostgreSql;
+            string[] parts = sql.Split("GO;");
+            foreach (var sqlpart in parts)
             {
-                command.CommandText = sqlpart;
+                if (string.IsNullOrWhiteSpace(sqlpart))
+                    continue;
+                using (NpgsqlCommand command = creator.CreateCommand())
+                {
+                    command.CommandText = sqlpart;
+                    command.ExecuteNonQuery();
+                }
+            }
+
+            using (NpgsqlCommand command = creator.CreateCommand())
+            {
+                command.CommandText = Properties.Resources.Update01TimestamptzSql;
                 command.ExecuteNonQuery();
             }
         }
-
-
-
     }
 
-    internal void CheckConnectionState()
+    protected void CheckSchedules(string poolName)
     {
-        switch (this.Connection.State)
+        lock (_scheduleLock)
         {
-            case ConnectionState.Closed:
-            case ConnectionState.Broken:
-                this.Connection.Open();
-                break;
-        }
-    }
-
-    protected IEnumerable<IWorkItemDefinition> CheckSchedules()
-    {
-        List<IWorkItemDefinition> availableItems = new List<IWorkItemDefinition>();
-        DateTime now = JobManGlobals.Time.Now;
-        IWorkItemDefinition[] definitions = _schedules.Values.ToArray();
-        foreach (IWorkItemDefinition wid in definitions)
-        {
-            if (wid.Status == WorkItemStatus.WaitingProcess && wid.NextExecuteTime <= now)
+            DateTimeOffset now = JobManGlobals.Time.Now;
+            IWorkItemDefinition[] definitions = _schedules.Values.ToArray();
+            foreach (IWorkItemDefinition wid in definitions)
             {
-                IWorkItemDefinition clone = wid.Clone();
-                clone.Type = WorkItemType.SingleRun;
-                clone.Status = WorkItemStatus.Enqueued;
-                this.Set(clone);
+                if (wid.Pool != poolName)
+                    continue;
 
-                wid.CalculateNextRun();
-
-                availableItems.Add(clone);
+                if (wid.Status == WorkItemStatus.WaitingProcess && wid.NextExecuteTime <= now)
+                {
+                    IWorkItemDefinition clone = wid.Clone();
+                    clone.Id = 0;
+                    clone.Type = WorkItemType.SingleRun;
+                    clone.Status = WorkItemStatus.WaitingProcess;
+                    this.Set(clone);
+                    wid.CalculateNextRun();
+                }
             }
         }
-
-        return availableItems;
-    }
-
-    internal DataTable GetTable(NpgsqlCommand command)
-    {
-        using (NpgsqlDataReader reader = command.ExecuteReader())
-        {
-            DataTable table = new DataTable();
-            table.Load(reader);
-            return table;
-        }
-    }
-
-    internal DataSet GetTables(NpgsqlCommand command)
-    {
-        DataSet dataSet = new DataSet();
-        using (NpgsqlDataAdapter adapter = new NpgsqlDataAdapter())
-        {
-            adapter.SelectCommand = command;
-            adapter.Fill(dataSet);
-            return dataSet;
-        }
-    }
-
-    internal object GetValue(NpgsqlCommand command)
-    {
-
-        object obj = command.ExecuteScalar();
-        if (Convert.IsDBNull(obj))
-            obj = null;
-
-        return obj;
-    }
-
-    public T GetValue<T>(NpgsqlCommand command)
-    {
-        object obj = this.GetValue(command);
-        return (T)(obj ?? default(T));
-    }
-
-    internal void Execute(NpgsqlCommand command)
-    {
-
-        command.ExecuteNonQuery();
     }
 
     public void Clean()
     {
-        lock (_locker)
-        {
-            this.logger.LogInformation($"PostgreSqlNativeStorage; clean");
+        this.logger.LogInformation($"PostgreSqlNativeStorage; clean");
+        TimeSpan completedRetention = JobManGlobals.WorkServerOptions?.CompletedJobRetention ?? TimeSpan.FromDays(1);
+        TimeSpan failedRetention = JobManGlobals.WorkServerOptions?.FailedJobRetention ?? TimeSpan.FromDays(7);
+        DateTimeOffset now = JobManGlobals.Time.Now;
 
-            this.CheckConnectionState();
-            using (var NpgsqlCommand = this.DmlCommandCreator.CreateClean(WorkItemStatus.Completed, JobManGlobals.Time.Now.AddDays(-1)))
-            {
-                this.Execute(NpgsqlCommand);
-            }
+        using (NpgsqlConnection connection = this.OpenConnection())
+        {
+            PostgreDmlCommandCreator creator = new PostgreDmlCommandCreator(connection);
+            using (var completedCommand = creator.CreateClean(WorkItemStatus.Completed, now - completedRetention))
+                completedCommand.ExecuteNonQuery();
+            using (var failedCommand = creator.CreateClean(WorkItemStatus.Fail, now - failedRetention))
+                failedCommand.ExecuteNonQuery();
         }
     }
 
     public StorageMetrics GetMetrics()
     {
-        this.CheckConnectionState();
-
-        DataSet dataSet;
-        lock (_locker)
-        {
-            using (var NpgsqlCommand = this.DmlCommandCreator.CreateMetrics())
-            {
-                dataSet = this.GetTables(NpgsqlCommand);
-            }
-        }
-
-        DataTable itemCountsTable = dataSet.Tables[0]; //"ItemCounts"
-
         StorageMetrics metrics = new StorageMetrics();
-
-        foreach (DataRow row in itemCountsTable.Rows)
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateMetrics())
+        using (NpgsqlDataReader reader = command.ExecuteReader())
         {
-            metrics[row.To<string>("Caption")] = Convert.ToInt32(row.To<long>("Count"));
+            while (reader.Read())
+            {
+                string caption = reader.GetField<string>("Caption");
+                long count = Convert.ToInt64(reader.GetValue(reader.GetOrdinal("Count")));
+                metrics[caption] = Convert.ToInt32(count);
+            }
         }
 
         metrics.TotalItemCount = (int)metrics.Get("ItemCount");
         metrics.WaitingItemCountOnStorate = (int)metrics.Get("WaitingItemCount");
-
-        //Performance problem 01 ..
-        //DataTable statCountsTable = dataSet.Tables[1]; //"ItemCounts"
-
-        //foreach (DataRow row in statCountsTable.Rows)
-        //{
-        //    metrics.StatusCounts[row.To<WorkItemStatus>("StatusValue")] = row.To<int>("Count");
-        //}
-
         return metrics;
     }
-
-    //todo: this.CheckSchedules();
 
     public IWorkItemDefinition[] PeekOrWait(int count, string poolName, int waitTimeMs, CancellationToken cancellationToken)
     {
         if (count <= 0)
             count = 1;
-
         if (waitTimeMs < 500)
             waitTimeMs = 500;
 
         List<IWorkItemDefinition> definitions = new List<IWorkItemDefinition>();
-
         do
         {
-            definitions.AddRange(this.CheckSchedules());
-
-            this.CheckConnectionState();
-
-            DataTable table;
-            lock (_locker)
+            this.CheckSchedules(poolName);
+            using (NpgsqlConnection connection = this.OpenConnection())
+            using (var command = new PostgreDmlCommandCreator(connection).CreatePeek(count, poolName))
+            using (NpgsqlDataReader reader = command.ExecuteReader())
             {
-                using (var NpgsqlCommand = this.DmlCommandCreator.CreatePeek(count, poolName))
-                {
-                    table = this.GetTable(NpgsqlCommand);
-                }
+                definitions.AddRange(reader.MapToWorkItemDefinitions(this, logger));
             }
 
-            definitions.AddRange(table.MapToWorkItemDefinitions(this, logger));
-
             if (definitions.Count == 0)
-                cancellationToken.WaitHandle.WaitOne(waitTimeMs); //TODO: Set signal !!
+                cancellationToken.WaitHandle.WaitOne(waitTimeMs);
         }
         while (definitions.Count == 0 && !cancellationToken.IsCancellationRequested);
 
         return definitions.ToArray();
     }
 
-    protected bool DoItemAddedToStorage(IWorkItemDefinition workItemDefinition)
+    protected IWorkPool FindPool(string poolName)
     {
-        foreach (var workPool in _directEnqueueCheckRegisteredWps)
-        {
-            if (workItemDefinition.Pool == workPool.Name)
-            {
-                bool taken = workPool.CanEnqueueDirect(workItemDefinition);
-#if DEBUG
-                this.logger.LogDebug($"PostgreSqlNativeStorage; Direct taken; {workItemDefinition.Id} / {workItemDefinition.Data.MethodName}: {taken}");
-#endif
+        IWorkPool[] pools;
+        lock (_directEnqueueLock)
+            pools = _directEnqueueCheckRegisteredWps.ToArray();
+        return pools.FirstOrDefault(workPool => workPool.Name == poolName && workPool.Status == WorkPoolStatus.Active);
+    }
 
-                return taken;
-            }
-        }
+    public bool TryClaimWaitingItem(long id)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateClaim(id))
+            return command.ExecuteNonQuery() > 0;
+    }
 
-
-        return false;
+    void RevertClaim(long id)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateRevertClaim(id))
+            command.ExecuteNonQuery();
     }
 
     public void Set(IWorkItemDefinition workItemDefinition)
     {
-#if DEBUG
-        this.logger.LogDebug($"PostgreSqlNativeStorage; Set: {workItemDefinition.Id}, {workItemDefinition.Type}, {workItemDefinition.Status}");
-#endif
-
         switch (workItemDefinition.Type)
         {
             case WorkItemType.SingleRun:
-
-                if (workItemDefinition.Status == WorkItemStatus.WaitingProcess && this.DoItemAddedToStorage(workItemDefinition))
+                workItemDefinition.Status = WorkItemStatus.WaitingProcess;
+                using (NpgsqlConnection connection = this.OpenConnection())
+                using (var command = new PostgreDmlCommandCreator(connection).CreateInsert(workItemDefinition))
                 {
-                    workItemDefinition.Status = WorkItemStatus.Enqueued;
+                    object value = command.ExecuteScalar();
+                    workItemDefinition.Id = Convert.ToInt64(value);
                 }
 
-                this.CheckConnectionState();
-
-                lock (_locker) //TODO: lock with timeout
+                bool due = workItemDefinition.NextExecuteTime <= JobManGlobals.Time.Now;
+                IWorkPool workPool = this.FindPool(workItemDefinition.Pool);
+                if (due && workPool != null && this.TryClaimWaitingItem(workItemDefinition.Id))
                 {
-                    using (var NpgsqlCommand = this.DmlCommandCreator.CreateInsert(workItemDefinition))
-                    {
-                        long id = this.GetValue<long>(NpgsqlCommand);
-                        workItemDefinition.Id = id;
-                    }
+                    if (!workPool.CanEnqueueDirect(workItemDefinition))
+                        this.RevertClaim(workItemDefinition.Id);
                 }
                 break;
             case WorkItemType.RecurrentRun:
                 workItemDefinition.Schedule = Guid.NewGuid();
                 _schedules.TryAdd(workItemDefinition.Schedule, workItemDefinition);
-
                 break;
         }
     }
 
     public void UpdateStatus(IWorkItemDefinition workItemDefinition)
     {
-        this.CheckConnectionState();
-
-        lock (_locker)
-        {
-#if DEBUG
-            this.logger.LogDebug($"PostgreSqlNativeStorage; UpdateStatus: {workItemDefinition.Id}, {workItemDefinition.Type}, {workItemDefinition.Status}");
-#endif
-
-
-            using (var NpgsqlCommand = this.DmlCommandCreator.CreateUpdateStatus(workItemDefinition))
-            {
-                this.Execute(NpgsqlCommand);
-            }
-        }
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateUpdateStatus(workItemDefinition))
+            command.ExecuteNonQuery();
 
         switch (workItemDefinition.Type)
         {
@@ -310,9 +213,12 @@ internal class PostgreSqlNativeStorage : IWorkItemStorage
                         case WorkItemStatus.Fail:
                         case WorkItemStatus.Completed:
                             IWorkItemDefinition scheduleItem = _schedules.Get(workItemDefinition.Schedule);
-                            scheduleItem.LastExecuteTime = workItemDefinition.LastExecuteTime;
-                            scheduleItem.CalculateNextRun();
-                            scheduleItem.Status = WorkItemStatus.WaitingProcess;
+                            if (scheduleItem != null)
+                            {
+                                scheduleItem.LastExecuteTime = workItemDefinition.LastExecuteTime;
+                                scheduleItem.CalculateNextRun();
+                                scheduleItem.Status = WorkItemStatus.WaitingProcess;
+                            }
                             break;
                     }
                 }
@@ -320,29 +226,36 @@ internal class PostgreSqlNativeStorage : IWorkItemStorage
         }
     }
 
+    public void RecoverInterruptedJobs()
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateRecoverInterrupted())
+            command.ExecuteNonQuery();
+    }
+
     public void RegisterDirectEnqueueCheck(IWorkPool workPool)
     {
-        _directEnqueueCheckRegisteredWps.Add(workPool);
+        lock (_directEnqueueLock)
+        {
+            _directEnqueueCheckRegisteredWps.RemoveWhere(pool => pool.Name == workPool.Name);
+            _directEnqueueCheckRegisteredWps.Add(workPool);
+        }
+    }
+
+    internal void ExecuteNonQuery(string sql)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (NpgsqlCommand command = connection.CreateCommand())
+        {
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
     }
 
     protected virtual void Dispose(bool disposing)
     {
-        if (!disposedValue)
-        {
-            this.Connection.Close();
-            this.Connection.Dispose();
-
-            disposedValue = true;
-        }
+        disposedValue = true;
     }
-
-    // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
-    // ~PostgreSqlStorage()
-    // {
-    //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
-    //     Dispose(disposing: false);
-    // }
-
 
     public void Dispose()
     {

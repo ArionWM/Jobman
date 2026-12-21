@@ -20,7 +20,7 @@ namespace JobMan
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public WorkPoolStatus Status { get; set; }
         public ProcessDataSample Current { get; set; }
-        public SortedDictionary<DateTime, ProcessDataSample> Metrics { get; set; } = new SortedDictionary<DateTime, ProcessDataSample>();
+        public SortedDictionary<DateTimeOffset, ProcessDataSample> Metrics { get; set; } = new SortedDictionary<DateTimeOffset, ProcessDataSample>();
 
         public event Action DataShift;
 
@@ -37,7 +37,7 @@ namespace JobMan
             
             try
             {
-                DateTime[] keys = this.Metrics.Keys.ToArray();
+                DateTimeOffset[] keys = this.Metrics.Keys.ToArray();
                 for (int i = 0; i < keys.Length - 100; i++)
                 {
                     this.Metrics.Remove(keys[i]);

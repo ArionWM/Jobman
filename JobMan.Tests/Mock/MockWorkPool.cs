@@ -25,6 +25,8 @@ namespace JobMan.Tests.Mock
 
         public WorkPoolMetrics Metrics { get; protected set; }
 
+        public Exception LastError { get; protected set; }
+
 
         public Func<IWorkItem> TestGetWorkItemOrWaitCallBack;
         public Action<IWorkItem> FailureCallBack;

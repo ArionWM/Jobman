@@ -6,14 +6,14 @@ namespace JobMan;
 
 public class ProcessDataSample : ICloneable //TODO: Must be struct
 {
-    public DateTime Time { get; set; }
+    public DateTimeOffset Time { get; set; }
     public int Waiting { get; set; }
     public int Processed { get; set; }
     public int Fail { get; set; }
     public int InQueue { get; set; }
 
 
-    public ProcessDataSample(DateTime time)
+    public ProcessDataSample(DateTimeOffset time)
     {
         Time = time.WithSecond();
     }
