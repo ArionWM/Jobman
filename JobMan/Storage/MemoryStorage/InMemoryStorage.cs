@@ -99,17 +99,20 @@ public class InMemoryStorage : IWorkItemStorage
 
         while (workItemDefinitions.Count < count && queue.TryDequeue(out IWorkItemDefinition def))
         {
-            if (def.Status != WorkItemStatus.WaitingProcess)
-                continue;
-
-            if (def.NextExecuteTime > now)
+            lock (def)
             {
-                deferred.Add(def);
-                continue;
-            }
+                if (def.Status != WorkItemStatus.WaitingProcess)
+                    continue;
 
-            def.Status = WorkItemStatus.Enqueued;
-            workItemDefinitions.Add(def);
+                if (def.NextExecuteTime > now)
+                {
+                    deferred.Add(def);
+                    continue;
+                }
+
+                def.Status = WorkItemStatus.Enqueued;
+                workItemDefinitions.Add(def);
+            }
         }
 
         foreach (IWorkItemDefinition deferredItem in deferred)
@@ -236,11 +239,75 @@ public class InMemoryStorage : IWorkItemStorage
         if (!_items.TryGetValue(id, out IWorkItemDefinition item))
             return false;
 
-        if (item.Status != WorkItemStatus.WaitingProcess)
+        lock (item)
+        {
+            if (item.Status != WorkItemStatus.WaitingProcess)
+                return false;
+
+            item.Status = WorkItemStatus.Enqueued;
+            return true;
+        }
+    }
+
+    public IWorkItemDefinition[] List(string poolName, WorkItemStatus? status, int skip, int take)
+    {
+        StorageExtensions.NormalizeListRange(ref skip, ref take);
+        IEnumerable<IWorkItemDefinition> query = _items.Values.Where(item => item.Pool == poolName);
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
+        return query.OrderByDescending(item => item.Id).Skip(skip).Take(take).Select(item => item.Clone()).ToArray();
+    }
+
+    public int Count(string poolName, WorkItemStatus? status)
+    {
+        IEnumerable<IWorkItemDefinition> query = _items.Values.Where(item => item.Pool == poolName);
+        if (status.HasValue)
+            query = query.Where(item => item.Status == status.Value);
+        return query.Count();
+    }
+
+    public IWorkItemDefinition Get(long id)
+    {
+        if (!_items.TryGetValue(id, out IWorkItemDefinition item))
+            return null;
+        return item.Clone();
+    }
+
+    public bool TryCancelWaiting(long id)
+    {
+        if (!_items.TryGetValue(id, out IWorkItemDefinition item))
             return false;
 
-        item.Status = WorkItemStatus.Enqueued;
-        return true;
+        lock (item)
+        {
+            if (item.Status != WorkItemStatus.WaitingProcess)
+                return false;
+
+            item.Status = WorkItemStatus.Canceled;
+            item.LastExecuteTime = JobManGlobals.Time.Now;
+            return true;
+        }
+    }
+
+    public bool TryRequeue(long id)
+    {
+        if (!_items.TryGetValue(id, out IWorkItemDefinition item))
+            return false;
+
+        lock (item)
+        {
+            if (item.Status != WorkItemStatus.Completed && item.Status != WorkItemStatus.Fail && item.Status != WorkItemStatus.Canceled)
+                return false;
+
+            item.Status = WorkItemStatus.WaitingProcess;
+            item.NextExecuteTime = JobManGlobals.Time.Now;
+            item.RetryCount = 0;
+            item.ProcessTimeMs = 0;
+            item.Description = null;
+            this.GetPoolQueue(item.Pool).Enqueue(item);
+            this.SignalPool(item.Pool);
+            return true;
+        }
     }
 
     public void Dispose()
@@ -269,7 +336,8 @@ public class InMemoryStorage : IWorkItemStorage
         {
             bool expiredCompleted = item.Status == WorkItemStatus.Completed && item.LastExecuteTime <= now - completedRetention;
             bool expiredFailed = item.Status == WorkItemStatus.Fail && item.LastExecuteTime <= now - failedRetention;
-            if (expiredCompleted || expiredFailed)
+            bool expiredCanceled = item.Status == WorkItemStatus.Canceled && item.LastExecuteTime <= now - completedRetention;
+            if (expiredCompleted || expiredFailed || expiredCanceled)
                 _items.TryRemove(item.Id, out _);
         }
     }

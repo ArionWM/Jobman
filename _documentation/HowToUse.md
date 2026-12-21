@@ -236,6 +236,8 @@ To access the Jobman UI, navigate to the following URL in your web browser:
 
 The dashboard shows server status, pool rows and the processed chart. Start and Stop run in the background; the page keeps refreshing while the command completes. `/JobMan` and `/JobMan/Home` remain available.
 
+Click a pool name to open that pool's job list in a new page (`/jobman/jobs?pool=PoolName`). The list is paged and can be filtered by status. Open a job to see invoke data, schedule fields and description on the right side of the page. Pool rows show storage waiting count and preprocess buffer count. A waiting job (`WaitingProcess`) can be canceled. A completed, failed or canceled job can be requeued on the same record. List, detail, cancel and rerun calls run in the background.
+
 
 ## Persistence and Direct Invoke
 

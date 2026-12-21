@@ -24,6 +24,7 @@ namespace JobMan.TestHelpers
         public string Name { get; protected set; }
 
         public int EnabledWorkerCount { get { return 1; } }
+        public int PreProcessBufferCount { get { return 0; } }
 
         public IEnumerable<IWorker> Workers => null;
         public ConcurrentQueue<IWorkItem> PreProcessBuffer => null;

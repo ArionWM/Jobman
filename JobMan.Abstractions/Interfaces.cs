@@ -75,6 +75,12 @@ public interface IWorkItemStorage : IDisposable
     void RecoverInterruptedJobs();
     bool TryClaimWaitingItem(long id);
 
+    IWorkItemDefinition[] List(string poolName, WorkItemStatus? status, int skip, int take);
+    int Count(string poolName, WorkItemStatus? status);
+    IWorkItemDefinition Get(long id);
+    bool TryCancelWaiting(long id);
+    bool TryRequeue(long id);
+
     void RegisterDirectEnqueueCheck(IWorkPool workPool);
 
 }
@@ -141,6 +147,7 @@ public interface IWorkPool : IDisposable
 {
     string Name { get; }
     int EnabledWorkerCount { get; }
+    int PreProcessBufferCount { get; }
     IWorkPoolOptions Options { get; }
     IEnumerable<IWorker> Workers { get; }
 

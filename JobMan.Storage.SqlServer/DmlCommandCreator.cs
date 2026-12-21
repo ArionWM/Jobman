@@ -196,4 +196,66 @@ internal class DmlCommandCreator : IDmlCommandCreator
         command.CommandText = @"update jm_jobs set [Status] = 10 where [Status] in (14, 16, 20); select @@ROWCOUNT;";
         return command;
     }
+
+    public SqlCommand CreateList(string poolName, WorkItemStatus? status, int skip, int take)
+    {
+        SqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"select * from [jm_jobs] with(nolock)
+              where [Pool] = @pool
+                and (@status is null or [Status] = @status)
+              order by [Id] desc
+              offset @skip rows fetch next @take rows only;";
+        command.Parameters.Add("@pool", System.Data.SqlDbType.NVarChar).Value = SqlValue(poolName);
+        command.Parameters.Add("@status", System.Data.SqlDbType.Int).Value = status.HasValue ? (object)(int)status.Value : Convert.DBNull;
+        command.Parameters.Add("@skip", System.Data.SqlDbType.Int).Value = skip;
+        command.Parameters.Add("@take", System.Data.SqlDbType.Int).Value = take;
+        return command;
+    }
+
+    public SqlCommand CreateCount(string poolName, WorkItemStatus? status)
+    {
+        SqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"select count(*) from [jm_jobs] with(nolock)
+              where [Pool] = @pool
+                and (@status is null or [Status] = @status);";
+        command.Parameters.Add("@pool", System.Data.SqlDbType.NVarChar).Value = SqlValue(poolName);
+        command.Parameters.Add("@status", System.Data.SqlDbType.Int).Value = status.HasValue ? (object)(int)status.Value : Convert.DBNull;
+        return command;
+    }
+
+    public SqlCommand CreateGet(long id)
+    {
+        SqlCommand command = this.CreateCommand();
+        command.CommandText = @"select * from [jm_jobs] with(nolock) where [Id] = @id;";
+        command.Parameters.Add("@id", System.Data.SqlDbType.BigInt).Value = id;
+        return command;
+    }
+
+    public SqlCommand CreateCancelWaiting(long id, DateTimeOffset now)
+    {
+        SqlCommand command = this.CreateCommand();
+        command.CommandText = @"update [jm_jobs] set [Status] = 99, [LastExecuteTime] = @now where [Id] = @id and [Status] = 10; select @@ROWCOUNT;";
+        command.Parameters.Add("@id", System.Data.SqlDbType.BigInt).Value = id;
+        command.Parameters.Add("@now", System.Data.SqlDbType.DateTimeOffset).Value = SqlValue(now);
+        return command;
+    }
+
+    public SqlCommand CreateRequeue(long id, DateTimeOffset now)
+    {
+        SqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"update [jm_jobs]
+              set [Status] = 10,
+                  [NextExecuteTime] = @now,
+                  [RetryCount] = 0,
+                  [ProcessTimeMs] = 0,
+                  [Description] = null
+              where [Id] = @id and [Status] in (50, 99, 100);
+              select @@ROWCOUNT;";
+        command.Parameters.Add("@id", System.Data.SqlDbType.BigInt).Value = id;
+        command.Parameters.Add("@now", System.Data.SqlDbType.DateTimeOffset).Value = SqlValue(now);
+        return command;
+    }
 }

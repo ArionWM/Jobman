@@ -15,6 +15,11 @@ public static class ServiceExtensions
             defaults: new { area = "JobMan", controller = "Home", action = "Index" });
 
         app.MapControllerRoute(
+            name: "JobmanJobs",
+            pattern: "jobman/jobs",
+            defaults: new { area = "JobMan", controller = "Jobs", action = "Index" });
+
+        app.MapControllerRoute(
             name: "Areas",
             pattern: "{area:exists}/{controller=Home}/{action=Index}");
     }

@@ -14,6 +14,7 @@ namespace JobMan.Tests.Mock
         public string Name { get; protected set; }
 
         public int EnabledWorkerCount { get; protected set; }
+        public int PreProcessBufferCount { get { return this.PreProcessBuffer?.Count ?? 0; } }
 
         public IWorkPoolOptions Options { get; protected set; }
 

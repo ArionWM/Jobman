@@ -96,6 +96,8 @@ internal class PostgreSqlNativeStorage : IWorkItemStorage
             PostgreDmlCommandCreator creator = new PostgreDmlCommandCreator(connection);
             using (var completedCommand = creator.CreateClean(WorkItemStatus.Completed, now - completedRetention))
                 completedCommand.ExecuteNonQuery();
+            using (var canceledCommand = creator.CreateClean(WorkItemStatus.Canceled, now - completedRetention))
+                canceledCommand.ExecuteNonQuery();
             using (var failedCommand = creator.CreateClean(WorkItemStatus.Fail, now - failedRetention))
                 failedCommand.ExecuteNonQuery();
         }
@@ -240,6 +242,50 @@ internal class PostgreSqlNativeStorage : IWorkItemStorage
             _directEnqueueCheckRegisteredWps.RemoveWhere(pool => pool.Name == workPool.Name);
             _directEnqueueCheckRegisteredWps.Add(workPool);
         }
+    }
+
+    public IWorkItemDefinition[] List(string poolName, WorkItemStatus? status, int skip, int take)
+    {
+        StorageExtensions.NormalizeListRange(ref skip, ref take);
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateList(poolName, status, skip, take))
+        using (NpgsqlDataReader reader = command.ExecuteReader())
+            return reader.MapToWorkItemDefinitionsReadOnly(this.logger);
+    }
+
+    public int Count(string poolName, WorkItemStatus? status)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateCount(poolName, status))
+        {
+            object value = command.ExecuteScalar();
+            return Convert.ToInt32(value);
+        }
+    }
+
+    public IWorkItemDefinition Get(long id)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateGet(id))
+        using (NpgsqlDataReader reader = command.ExecuteReader())
+        {
+            IWorkItemDefinition[] items = reader.MapToWorkItemDefinitionsReadOnly(this.logger);
+            return items.Length == 0 ? null : items[0];
+        }
+    }
+
+    public bool TryCancelWaiting(long id)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateCancelWaiting(id, JobManGlobals.Time.Now))
+            return command.ExecuteNonQuery() > 0;
+    }
+
+    public bool TryRequeue(long id)
+    {
+        using (NpgsqlConnection connection = this.OpenConnection())
+        using (var command = new PostgreDmlCommandCreator(connection).CreateRequeue(id, JobManGlobals.Time.Now))
+            return command.ExecuteNonQuery() > 0;
     }
 
     internal void ExecuteNonQuery(string sql)

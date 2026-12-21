@@ -19,6 +19,10 @@
 <body class="horizontal light">
     <header class="jobman-header">
         <div class="jobman-header-brand">Jobman</div>
+        <nav class="jobman-header-nav">
+            <a href="/jobman">Dashboard</a>
+            <a href="/jobman/jobs">Jobs</a>
+        </nav>
         <div class="jobman-header-meta">
             <span id="dispServerName" class="jobman-server-name">-</span>
             <span id="dispServerStatus" class="jobman-server-status">-</span>
@@ -31,5 +35,10 @@
     <main role="main" class="main-content">
         @RenderBody()
     </main>
+    <script type="text/javascript">
+        $(document).ready(function () {
+            window.jobmanHeader = new JobmanHeader();
+        });
+    </script>
 </body>
 </html>

@@ -11,10 +11,12 @@ BEGIN
     ALTER TABLE jm_jobs ADD LastExecuteTimeUtc datetimeoffset NULL;
     ALTER TABLE jm_jobs ADD NextExecuteTimeUtc datetimeoffset NULL;
 
+    EXEC(N'
     UPDATE jm_jobs
     SET
-        LastExecuteTimeUtc = CASE WHEN LastExecuteTime IS NULL THEN NULL ELSE TODATETIMEOFFSET(CONVERT(datetime2, LastExecuteTime), '+00:00') END,
-        NextExecuteTimeUtc = TODATETIMEOFFSET(CONVERT(datetime2, NextExecuteTime), '+00:00');
+        LastExecuteTimeUtc = CASE WHEN LastExecuteTime IS NULL THEN NULL ELSE TODATETIMEOFFSET(CONVERT(datetime2, LastExecuteTime), ''+00:00'') END,
+        NextExecuteTimeUtc = TODATETIMEOFFSET(CONVERT(datetime2, NextExecuteTime), ''+00:00'');
+    ');
 
     ALTER TABLE jm_jobs DROP COLUMN LastExecuteTime;
     ALTER TABLE jm_jobs DROP COLUMN NextExecuteTime;

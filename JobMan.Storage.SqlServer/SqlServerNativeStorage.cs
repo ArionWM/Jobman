@@ -121,6 +121,8 @@ internal class SqlServerNativeStorage : IWorkItemStorage
             DmlCommandCreator creator = new DmlCommandCreator(connection);
             using (var completedCommand = creator.CreateClean(WorkItemStatus.Completed, now - completedRetention))
                 completedCommand.ExecuteScalar();
+            using (var canceledCommand = creator.CreateClean(WorkItemStatus.Canceled, now - completedRetention))
+                canceledCommand.ExecuteScalar();
             using (var failedCommand = creator.CreateClean(WorkItemStatus.Fail, now - failedRetention))
                 failedCommand.ExecuteScalar();
         }
@@ -270,6 +272,56 @@ internal class SqlServerNativeStorage : IWorkItemStorage
         {
             _directEnqueueCheckRegisteredWps.RemoveWhere(pool => pool.Name == workPool.Name);
             _directEnqueueCheckRegisteredWps.Add(workPool);
+        }
+    }
+
+    public IWorkItemDefinition[] List(string poolName, WorkItemStatus? status, int skip, int take)
+    {
+        StorageExtensions.NormalizeListRange(ref skip, ref take);
+        using (SqlConnection connection = this.OpenConnection())
+        using (var command = new DmlCommandCreator(connection).CreateList(poolName, status, skip, take))
+        using (SqlDataReader reader = command.ExecuteReader())
+            return reader.MapToWorkItemDefinitionsReadOnly(this.logger);
+    }
+
+    public int Count(string poolName, WorkItemStatus? status)
+    {
+        using (SqlConnection connection = this.OpenConnection())
+        using (var command = new DmlCommandCreator(connection).CreateCount(poolName, status))
+        {
+            object value = command.ExecuteScalar();
+            return Convert.ToInt32(value);
+        }
+    }
+
+    public IWorkItemDefinition Get(long id)
+    {
+        using (SqlConnection connection = this.OpenConnection())
+        using (var command = new DmlCommandCreator(connection).CreateGet(id))
+        using (SqlDataReader reader = command.ExecuteReader())
+        {
+            IWorkItemDefinition[] items = reader.MapToWorkItemDefinitionsReadOnly(this.logger);
+            return items.Length == 0 ? null : items[0];
+        }
+    }
+
+    public bool TryCancelWaiting(long id)
+    {
+        using (SqlConnection connection = this.OpenConnection())
+        using (var command = new DmlCommandCreator(connection).CreateCancelWaiting(id, JobManGlobals.Time.Now))
+        {
+            object value = command.ExecuteScalar();
+            return Convert.ToInt32(value) > 0;
+        }
+    }
+
+    public bool TryRequeue(long id)
+    {
+        using (SqlConnection connection = this.OpenConnection())
+        using (var command = new DmlCommandCreator(connection).CreateRequeue(id, JobManGlobals.Time.Now))
+        {
+            object value = command.ExecuteScalar();
+            return Convert.ToInt32(value) > 0;
         }
     }
 

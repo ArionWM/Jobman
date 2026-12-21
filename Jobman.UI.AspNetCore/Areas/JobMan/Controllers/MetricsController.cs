@@ -46,13 +46,14 @@ public class MetricsController : ControllerBase
                 continue;
 
             ProcessDataSample sample = pool.Metrics.GetLast();
+            IWorkItemStorage storage = pool.Options.Storage;
             DashboardPoolRow row = new DashboardPoolRow
             {
                 Name = pool.Name,
                 Status = pool.Status,
                 WorkerCount = pool.EnabledWorkerCount,
-                Waiting = sample?.Waiting ?? 0,
-                InQueue = sample?.InQueue ?? 0,
+                Waiting = storage == null ? 0 : storage.Count(pool.Name, WorkItemStatus.WaitingProcess),
+                InQueue = pool.PreProcessBufferCount,
                 Processed = sample?.Processed ?? 0,
                 Fail = sample?.Fail ?? 0,
                 LastError = pool.LastError?.Message

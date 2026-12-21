@@ -14,4 +14,9 @@ internal interface IDmlCommandCreator
     SqlCommand CreateClaim(long id);
     SqlCommand CreateRecoverInterrupted();
     SqlCommand CreateRevertClaim(long id);
+    SqlCommand CreateList(string poolName, WorkItemStatus? status, int skip, int take);
+    SqlCommand CreateCount(string poolName, WorkItemStatus? status);
+    SqlCommand CreateGet(long id);
+    SqlCommand CreateCancelWaiting(long id, DateTimeOffset now);
+    SqlCommand CreateRequeue(long id, DateTimeOffset now);
 }

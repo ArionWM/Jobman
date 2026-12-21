@@ -366,6 +366,127 @@ namespace JobMan.Tests
             JobManGlobals.Time = new DefaultTimeResolver();
         }
 
+        [Fact]
+        public void MemoryStorage_ListFiltersByPool()
+        {
+            JobManGlobals.WorkServerOptions = new WorkServerOptions();
+            JobManGlobals.Time = new DefaultTimeResolver();
+            JobManGlobals.LoggerFactory = NullLoggerFactory.Instance;
+
+            InMemoryStorage storage = new InMemoryStorage();
+            storage.ClearAll();
+
+            IWorkItemDefinition poolA = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolAJob(), poolName: "PoolA");
+            IWorkItemDefinition poolB = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolBJob(), poolName: "PoolB");
+            storage.Set(poolA);
+            storage.Set(poolB);
+
+            IWorkItemDefinition[] listed = storage.List("PoolA", null, 0, 50);
+            Assert.Single(listed);
+            Assert.Equal(poolA.Id, listed[0].Id);
+            Assert.Equal(1, storage.Count("PoolA", null));
+            Assert.Equal(poolA.Id, storage.Get(poolA.Id).Id);
+        }
+
+        [Fact]
+        public void MemoryStorage_CancelWaiting_DoesNotRun()
+        {
+            _invoked = new ConcurrentBag<string>();
+            WorkServer server = CreateServer();
+            IWorkItemDefinition item = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolAJob(), TimeSpan.FromMinutes(5));
+            server.Pools[0].Options.Storage.Set(item);
+
+            Assert.True(server.Pools[0].Options.Storage.TryCancelWaiting(item.Id));
+            Assert.Equal(WorkItemStatus.Canceled, server.Pools[0].Options.Storage.Get(item.Id).Status);
+
+            server.StartAsync(CancellationToken.None).Wait();
+            Thread.Sleep(800);
+            Assert.DoesNotContain("PoolA", _invoked);
+            server.StopAsync(CancellationToken.None).Wait();
+        }
+
+        [Fact]
+        public void MemoryStorage_CancelEnqueuedOrProcessing_IsRejected()
+        {
+            JobManGlobals.WorkServerOptions = new WorkServerOptions();
+            JobManGlobals.Time = new DefaultTimeResolver();
+            JobManGlobals.LoggerFactory = NullLoggerFactory.Instance;
+
+            InMemoryStorage storage = new InMemoryStorage();
+            storage.ClearAll();
+            IWorkItemDefinition waiting = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolAJob());
+            storage.Set(waiting);
+            IWorkItemDefinition[] peeked = storage.PeekOrWait(1, WorkPoolOptions.POOL_DEFAULT, 10, CancellationToken.None);
+            Assert.Single(peeked);
+            Assert.Equal(WorkItemStatus.Enqueued, peeked[0].Status);
+            Assert.False(storage.TryCancelWaiting(peeked[0].Id));
+
+            peeked[0].Status = WorkItemStatus.Processing;
+            storage.UpdateStatus(peeked[0]);
+            Assert.False(storage.TryCancelWaiting(peeked[0].Id));
+        }
+
+        [Fact]
+        public void MemoryStorage_RequeueCompletedFailCanceled_RunsAgain()
+        {
+            _invoked = new ConcurrentBag<string>();
+            WorkServer server = CreateServer(opt =>
+            {
+                opt.DefaultPolicy.FailureRetryCount = 0;
+            });
+            InMemoryStorage storage = server.Pools[0].Options.Storage as InMemoryStorage;
+
+            server.StartAsync(CancellationToken.None).Wait();
+            server.Enqueue(() => PoolAJob());
+            Thread.Sleep(1000);
+            IWorkItemDefinition completed = storage.Items.Values.First(itm => itm.Data?.MethodName == nameof(PoolAJob));
+            Assert.Equal(WorkItemStatus.Completed, completed.Status);
+            long completedId = completed.Id;
+            Assert.True(storage.TryRequeue(completedId));
+            Thread.Sleep(1000);
+            Assert.Equal(2, _invoked.Count(name => name == "PoolA"));
+            Assert.Equal(completedId, storage.Get(completedId).Id);
+
+            server.Enqueue(() => FailingJob());
+            Thread.Sleep(1000);
+            IWorkItemDefinition failed = storage.Items.Values.First(itm => itm.Data?.MethodName == nameof(FailingJob));
+            Assert.Equal(WorkItemStatus.Fail, failed.Status);
+            Assert.True(storage.TryRequeue(failed.Id));
+            Thread.Sleep(1000);
+            Assert.Equal(WorkItemStatus.Fail, storage.Get(failed.Id).Status);
+
+            IWorkItemDefinition delayed = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolBJob(), TimeSpan.FromMinutes(5));
+            storage.Set(delayed);
+            Assert.True(storage.TryCancelWaiting(delayed.Id));
+            Assert.True(storage.TryRequeue(delayed.Id));
+            Thread.Sleep(1000);
+            Assert.Contains("PoolB", _invoked);
+            server.StopAsync(CancellationToken.None).Wait();
+        }
+
+        [Fact]
+        public void MemoryClean_RemovesExpiredCanceledJobs()
+        {
+            JobManGlobals.WorkServerOptions = new WorkServerOptions
+            {
+                CompletedJobRetention = TimeSpan.FromMinutes(1)
+            };
+            JobManGlobals.Time = new TestTimeResolver(DateTimeOffset.UtcNow);
+            JobManGlobals.LoggerFactory = NullLoggerFactory.Instance;
+
+            InMemoryStorage storage = new InMemoryStorage();
+            storage.ClearAll();
+            IWorkItemDefinition item = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create(() => PoolAJob());
+            storage.Set(item);
+            Assert.True(storage.TryCancelWaiting(item.Id));
+            IWorkItemDefinition canceled = storage.Items[item.Id];
+            canceled.LastExecuteTime = JobManGlobals.Time.Now.AddMinutes(-5);
+
+            storage.Clean();
+            Assert.False(storage.Items.ContainsKey(item.Id));
+            JobManGlobals.Time = new DefaultTimeResolver();
+        }
+
         class ThrowingPreExecuteFilter : IJobExecutionFilter
         {
             public int Index { get; set; } = 1;

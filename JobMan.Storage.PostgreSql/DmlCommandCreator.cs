@@ -205,4 +205,65 @@ commit transaction;
         command.CommandText = @"update public.jm_jobs set Status = 10 where Status in (14, 16, 20); ";
         return command;
     }
+
+    public NpgsqlCommand CreateList(string poolName, WorkItemStatus? status, int skip, int take)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"select * from public.jm_jobs
+              where Pool = @pool
+                and (@status is null or Status = @status)
+              order by Id desc
+              limit @take offset @skip;";
+        command.Parameters.Add("@pool", NpgsqlDbType.Varchar).Value = SqlValue(poolName);
+        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = status.HasValue ? (object)(int)status.Value : Convert.DBNull;
+        command.Parameters.Add("@skip", NpgsqlDbType.Integer).Value = skip;
+        command.Parameters.Add("@take", NpgsqlDbType.Integer).Value = take;
+        return command;
+    }
+
+    public NpgsqlCommand CreateCount(string poolName, WorkItemStatus? status)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"select count(*) from public.jm_jobs
+              where Pool = @pool
+                and (@status is null or Status = @status);";
+        command.Parameters.Add("@pool", NpgsqlDbType.Varchar).Value = SqlValue(poolName);
+        command.Parameters.Add("@status", NpgsqlDbType.Integer).Value = status.HasValue ? (object)(int)status.Value : Convert.DBNull;
+        return command;
+    }
+
+    public NpgsqlCommand CreateGet(long id)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText = @"select * from public.jm_jobs where Id = @id;";
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = id;
+        return command;
+    }
+
+    public NpgsqlCommand CreateCancelWaiting(long id, DateTimeOffset now)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText = @"update public.jm_jobs set Status = 99, LastExecuteTime = @now where Id = @id and Status = 10;";
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = id;
+        command.Parameters.Add("@now", NpgsqlDbType.TimestampTz).Value = SqlValue(now);
+        return command;
+    }
+
+    public NpgsqlCommand CreateRequeue(long id, DateTimeOffset now)
+    {
+        NpgsqlCommand command = this.CreateCommand();
+        command.CommandText =
+            @"update public.jm_jobs
+              set Status = 10,
+                  NextExecuteTime = @now,
+                  RetryCount = 0,
+                  ProcessTimeMs = 0,
+                  Description = null
+              where Id = @id and Status in (50, 99, 100);";
+        command.Parameters.Add("@id", NpgsqlDbType.Bigint).Value = id;
+        command.Parameters.Add("@now", NpgsqlDbType.TimestampTz).Value = SqlValue(now);
+        return command;
+    }
 }

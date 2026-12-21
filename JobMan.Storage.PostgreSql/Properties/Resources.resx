@@ -149,6 +149,10 @@ CREATE INDEX IF NOT EXISTS ix_jobs_Status on jm_jobs (Status)
 
 GO;
 
+CREATE INDEX IF NOT EXISTS ix_jobs_Pool_Id on jm_jobs (Pool, Id DESC)
+
+GO;
+
 CREATE TABLE IF NOT EXISTS public.jm_enums_WorkItemStatuses
  (
   Value int primary key,

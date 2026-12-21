@@ -36,6 +36,11 @@ IF not EXISTS(SELECT * FROM sys.indexes WHERE object_id = object_id('jm_jobs') A
 
 GO;
 
+IF not EXISTS(SELECT * FROM sys.indexes WHERE object_id = object_id('jm_jobs') AND NAME ='ix_jobs_Pool_Id')
+	create index ix_jobs_Pool_Id on jm_jobs ([Pool], [Id] DESC)
+
+GO;
+
 IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='jm_enums_WorkItemStatuses' and xtype='U')
 	create table jm_enums_WorkItemStatuses
 	(

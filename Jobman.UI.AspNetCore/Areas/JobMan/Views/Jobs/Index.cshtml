@@ -1,0 +1,72 @@
+@{
+    Layout = "~/Areas/JobMan/Views/Shared/_Layout.cshtml";
+}
+<div class="container">
+    <div class="jobman-jobs-wrap">
+        <div class="jobman-jobs-toolbar">
+            <div>
+                <a href="/jobman" class="jobman-back-link">Dashboard</a>
+                <h1 class="jobman-jobs-title">Jobs <span id="jobPoolName">-</span></h1>
+            </div>
+            <div class="jobman-jobs-filters">
+                <label for="jobStatusFilter">Status</label>
+                <select id="jobStatusFilter" class="form-control form-control-sm">
+                    <option value="">All</option>
+                    <option value="WaitingProcess">WaitingProcess</option>
+                    <option value="Enqueuing">Enqueuing</option>
+                    <option value="Enqueued">Enqueued</option>
+                    <option value="Processing">Processing</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Canceled">Canceled</option>
+                    <option value="Fail">Fail</option>
+                </select>
+            </div>
+        </div>
+        <div id="jobPoolPicker" class="jobman-pool-picker" hidden></div>
+        <div id="jobPageError" class="jobman-page-error" hidden></div>
+        <div class="jobman-jobs-body">
+            <div class="jobman-jobs-main">
+                <div class="jobman-pool-table-wrap">
+                    <table class="table table-sm jobman-pool-table">
+                        <thead>
+                            <tr>
+                                <th>Id</th>
+                                <th>Status</th>
+                                <th>Method</th>
+                                <th>Tag</th>
+                                <th>Next</th>
+                                <th>Last</th>
+                                <th>Retry</th>
+                                <th>Duration</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody id="jobTableBody">
+                        </tbody>
+                    </table>
+                </div>
+                <div class="jobman-jobs-pager">
+                    <button type="button" id="btnJobPrev" class="btn btn-sm btn-outline-secondary">Previous</button>
+                    <span id="jobPageInfo">-</span>
+                    <button type="button" id="btnJobNext" class="btn btn-sm btn-outline-secondary">Next</button>
+                </div>
+            </div>
+            <div id="jobDetailPanel" class="jobman-job-detail" hidden>
+                <div class="jobman-job-detail-header">
+                    <h2>Job <span id="jobDetailId">-</span></h2>
+                    <button type="button" id="btnJobDetailClose" class="btn btn-sm btn-outline-secondary">Close</button>
+                </div>
+                <dl id="jobDetailFields" class="jobman-job-detail-fields"></dl>
+                <div class="jobman-job-detail-actions">
+                    <button type="button" id="btnJobCancel" class="btn btn-sm btn-outline-danger" disabled>Cancel</button>
+                    <button type="button" id="btnJobRerun" class="btn btn-sm btn-success" disabled>Rerun</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script type="text/javascript">
+    $(document).ready(function () {
+        window.jobListPage = new JobListPage();
+    });
+</script>

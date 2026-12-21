@@ -101,6 +101,63 @@ public static class StorageExtensions
         return items.ToArray();
     }
 
+    public static void NormalizeListRange(ref int skip, ref int take)
+    {
+        if (skip < 0)
+            skip = 0;
+        if (take <= 0)
+            take = 50;
+        if (take > 200)
+            take = 200;
+    }
+
+    public static IWorkItemDefinition MapToWorkItemDefinitionReadOnly(this IDataRecord record, ILogger logger)
+    {
+        try
+        {
+            return record.MapToWorkItemDefinition();
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, ex.Message);
+            try
+            {
+                IWorkItemDefinition workItemDefinition = JobManGlobals.WorkServerOptions.WorkItemDefinitionFactory.Create();
+                workItemDefinition.Id = record.GetField<long>(nameof(IWorkItemDefinition.Id));
+                workItemDefinition.Schedule = record.GetField<Guid>(nameof(IWorkItemDefinition.Schedule));
+                workItemDefinition.Type = record.GetField<WorkItemType>(nameof(IWorkItemDefinition.Type));
+                workItemDefinition.Pool = record.GetField<string>(nameof(IWorkItemDefinition.Pool));
+                workItemDefinition.Cron = record.GetField<string>(nameof(IWorkItemDefinition.Cron));
+                workItemDefinition.Tag = record.GetField<string>(nameof(IWorkItemDefinition.Tag));
+                workItemDefinition.LastExecuteTime = record.GetField<DateTimeOffset>(nameof(IWorkItemDefinition.LastExecuteTime));
+                workItemDefinition.NextExecuteTime = record.GetField<DateTimeOffset>(nameof(IWorkItemDefinition.NextExecuteTime));
+                workItemDefinition.Status = record.GetField<WorkItemStatus>(nameof(IWorkItemDefinition.Status));
+                workItemDefinition.ProcessTimeMs = record.GetField<long>(nameof(IWorkItemDefinition.ProcessTimeMs));
+                workItemDefinition.RetryCount = record.GetField<int>(nameof(IWorkItemDefinition.RetryCount));
+                workItemDefinition.Description = record.GetField<string>(nameof(IWorkItemDefinition.Description));
+                return workItemDefinition;
+            }
+            catch (Exception mapEx)
+            {
+                logger?.LogError(mapEx, mapEx.Message);
+                return null;
+            }
+        }
+    }
+
+    public static IWorkItemDefinition[] MapToWorkItemDefinitionsReadOnly(this IDataReader reader, ILogger logger)
+    {
+        List<IWorkItemDefinition> items = new List<IWorkItemDefinition>();
+        while (reader.Read())
+        {
+            IWorkItemDefinition item = reader.MapToWorkItemDefinitionReadOnly(logger);
+            if (item != null)
+                items.Add(item);
+        }
+
+        return items.ToArray();
+    }
+
     public static T To<T>(this DataRow row, string columnName, bool throwExceptionIfNotExist = false)
     {
         if (!row.Table.Columns.Contains(columnName))

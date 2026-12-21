@@ -32,7 +32,7 @@ const pSBC = (p, c0, c1, l) => {
     else return "#" + (4294967296 + r * 16777216 + g * 65536 + b * 256 + (f ? m(a * 255) : 0)).toString(16).slice(1, f ? undefined : -2)
 }
 
-class DashboardServerDataProvider {
+class JobmanHeader {
 
     dataUrl = '/jobman/metrics/dashboard';
     startUrl = '/jobman/home/start';
@@ -43,7 +43,6 @@ class DashboardServerDataProvider {
         this.init();
     }
 
-
     init() {
         var _this = this;
         $('#btnServerStart').on('click', function () {
@@ -52,6 +51,87 @@ class DashboardServerDataProvider {
         $('#btnServerStop').on('click', function () {
             _this.stopServer();
         });
+        this.update();
+        this.intervalHandle = setInterval(
+            function () {
+                _this.update();
+            },
+            2000);
+    }
+
+    update() {
+        var _this = this;
+        fetch(this.dataUrl)
+            .then(function (response) {
+                if (!response.ok)
+                    throw new Error(response.status);
+                return response.json();
+            })
+            .then(function (result) {
+                $('#dispServerName').text(result.name || '-');
+                $('#dispServerStatus').text(result.status || '-');
+                _this.updateCommandButtons(result.status);
+            })
+            .catch(function (error) {
+                console.log(error);
+            });
+    }
+
+    updateCommandButtons(status) {
+        var waitingStop = status === 'WaitingStop';
+        var active = status === 'Active';
+        $('#btnServerStart').prop('disabled', waitingStop || active);
+        $('#btnServerStop').prop('disabled', waitingStop || !active);
+    }
+
+    async startServer() {
+        if (!window.confirm('Start Jobman server?'))
+            return;
+        await this.sendCommand(this.startUrl);
+    }
+
+    async stopServer() {
+        if (!window.confirm('Stop Jobman server?'))
+            return;
+        await this.sendCommand(this.stopUrl);
+    }
+
+    async sendCommand(url) {
+        try {
+            var response = await fetch(url, { method: 'POST' });
+            if (!response.ok && response.status !== 409)
+                console.log(response.status);
+            this.update();
+            if (window.dashboardServerDataProvider)
+                window.dashboardServerDataProvider.update();
+        }
+        catch (error) {
+            console.log(error);
+        }
+    }
+}
+
+class DashboardServerDataProvider {
+
+    dataUrl = '/jobman/metrics/dashboard';
+    intervalHandle = null;
+
+    constructor() {
+        this.init();
+    }
+
+
+    init() {
+        var _this = this;
+        $('#poolTableBody').on('click', 'tr[data-pool]', function (event) {
+            var poolName = $(this).attr('data-pool');
+            if (!poolName)
+                return;
+            if ($(event.target).closest('a').length)
+                return;
+            window.open('/jobman/jobs?pool=' + encodeURIComponent(poolName), '_blank');
+        });
+        this.update();
         this.intervalHandle = setInterval(
             function () {
                 _this.update();
@@ -110,9 +190,10 @@ class DashboardServerDataProvider {
         for (var i = 0; i < pools.length; i++) {
             var pool = pools[i];
             var lastError = pool.lastError ? $('<div>').text(pool.lastError).html() : '';
+            var poolName = pool.name || '';
             rows.push(
-                '<tr>' +
-                '<td>' + $('<div>').text(pool.name || '').html() + '</td>' +
+                '<tr data-pool="' + $('<div>').text(poolName).html() + '" class="jobman-pool-row">' +
+                '<td><a class="jobman-pool-link" href="/jobman/jobs?pool=' + encodeURIComponent(poolName) + '" target="_blank" rel="noopener">' + $('<div>').text(poolName).html() + '</a></td>' +
                 '<td>' + $('<div>').text(pool.status || '').html() + '</td>' +
                 '<td>' + pool.workerCount + '</td>' +
                 '<td>' + pool.waiting + '</td>' +
@@ -131,32 +212,6 @@ class DashboardServerDataProvider {
         var active = status === 'Active';
         $('#btnServerStart').prop('disabled', waitingStop || active);
         $('#btnServerStop').prop('disabled', waitingStop || !active);
-    }
-
-    async startServer() {
-        if (!window.confirm('Start Jobman server?'))
-            return;
-
-        await this.sendCommand(this.startUrl);
-    }
-
-    async stopServer() {
-        if (!window.confirm('Stop Jobman server?'))
-            return;
-
-        await this.sendCommand(this.stopUrl);
-    }
-
-    async sendCommand(url) {
-        try {
-            var response = await fetch(url, { method: 'POST' });
-            if (!response.ok && response.status !== 409)
-                console.log(response.status);
-            this.update();
-        }
-        catch (error) {
-            console.log(error);
-        }
     }
 
     addTestLoad() {
@@ -181,6 +236,284 @@ class DashboardServerDataProvider {
         );
     }
 
+}
+
+class JobListPage {
+
+    poolName = '';
+    status = '';
+    skip = 0;
+    take = 50;
+    total = 0;
+    selectedId = 0;
+    listHandle = null;
+    detailHandle = null;
+    loadingList = false;
+    loadingDetail = false;
+
+    constructor() {
+        this.init();
+    }
+
+    init() {
+        var _this = this;
+        var params = new URLSearchParams(window.location.search);
+        this.poolName = params.get('pool') || '';
+        $('#jobPoolName').text(this.poolName || '-');
+        $('#jobStatusFilter').on('change', function () {
+            _this.status = $(this).val() || '';
+            _this.skip = 0;
+            _this.loadList();
+        });
+        $('#btnJobPrev').on('click', function () {
+            if (_this.skip <= 0)
+                return;
+            _this.skip = Math.max(0, _this.skip - _this.take);
+            _this.loadList();
+        });
+        $('#btnJobNext').on('click', function () {
+            if (_this.skip + _this.take >= _this.total)
+                return;
+            _this.skip = _this.skip + _this.take;
+            _this.loadList();
+        });
+        $('#jobTableBody').on('click', 'tr[data-id]', function () {
+            var id = parseInt($(this).attr('data-id'), 10);
+            if (id)
+                _this.openDetail(id);
+        });
+        $('#btnJobDetailClose').on('click', function () {
+            _this.closeDetail();
+        });
+        $('#btnJobCancel').on('click', function () {
+            _this.cancelJob();
+        });
+        $('#btnJobRerun').on('click', function () {
+            _this.rerunJob();
+        });
+
+        if (!this.poolName) {
+            $('#btnJobPrev').prop('disabled', true);
+            $('#btnJobNext').prop('disabled', true);
+            this.loadPoolPicker();
+            return;
+        }
+
+        this.loadList();
+        this.listHandle = setInterval(function () {
+            _this.loadList();
+        }, 2000);
+    }
+
+    showError(message) {
+        if (!message) {
+            $('#jobPageError').attr('hidden', true).text('');
+            return;
+        }
+        $('#jobPageError').removeAttr('hidden').text(message);
+    }
+
+    formatTime(value) {
+        if (!value)
+            return '-';
+        var date = new Date(value);
+        if (isNaN(date.getTime()) || date.getFullYear() < 1900)
+            return '-';
+        return date.toLocaleString();
+    }
+
+    escapeHtml(value) {
+        return $('<div>').text(value == null ? '' : String(value)).html();
+    }
+
+    async loadPoolPicker() {
+        $('#jobPoolPicker').removeAttr('hidden');
+        try {
+            var response = await fetch('/jobman/metrics/dashboard');
+            if (!response.ok)
+                throw new Error('Pool list failed: ' + response.status);
+            var result = await response.json();
+            var pools = result.pools || [];
+            var links = [];
+            for (var i = 0; i < pools.length; i++) {
+                var name = pools[i].name || '';
+                links.push('<a class="jobman-pool-link" href="/jobman/jobs?pool=' + encodeURIComponent(name) + '">' + this.escapeHtml(name) + '</a>');
+            }
+            $('#jobPoolPicker').html(links.length ? links.join('') : 'No pools');
+            this.showError('');
+        }
+        catch (error) {
+            this.showError('Pool list could not be loaded.');
+            console.log(error);
+        }
+    }
+
+    async loadList() {
+        if (!this.poolName || this.loadingList)
+            return;
+        this.loadingList = true;
+        var url = '/jobman/jobs/list?pool=' + encodeURIComponent(this.poolName) +
+            '&status=' + encodeURIComponent(this.status) +
+            '&skip=' + this.skip +
+            '&take=' + this.take;
+        try {
+            var response = await fetch(url);
+            if (!response.ok)
+                throw new Error('Job list failed: ' + response.status);
+            var result = await response.json();
+            this.total = result.total || 0;
+            this.renderList(result.items || []);
+            var from = this.total === 0 ? 0 : this.skip + 1;
+            var to = Math.min(this.skip + this.take, this.total);
+            $('#jobPageInfo').text(from + '-' + to + ' / ' + this.total);
+            $('#btnJobPrev').prop('disabled', this.skip <= 0);
+            $('#btnJobNext').prop('disabled', this.skip + this.take >= this.total);
+            this.showError('');
+        }
+        catch (error) {
+            this.showError('Job list could not be loaded.');
+            console.log(error);
+        }
+        finally {
+            this.loadingList = false;
+        }
+    }
+
+    renderList(items) {
+        var rows = [];
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var method = ((item.classType || '') + ' / ' + (item.methodName || '')).trim();
+            rows.push(
+                '<tr data-id="' + item.id + '" class="jobman-job-row">' +
+                '<td>' + item.id + '</td>' +
+                '<td>' + this.escapeHtml(item.status || '') + '</td>' +
+                '<td>' + this.escapeHtml(method) + '</td>' +
+                '<td>' + this.escapeHtml(item.tag || '') + '</td>' +
+                '<td>' + this.escapeHtml(this.formatTime(item.nextExecuteTime)) + '</td>' +
+                '<td>' + this.escapeHtml(this.formatTime(item.lastExecuteTime)) + '</td>' +
+                '<td>' + item.retryCount + '</td>' +
+                '<td>' + item.processTimeMs + '</td>' +
+                '<td>' + this.escapeHtml(item.description || '') + '</td>' +
+                '</tr>'
+            );
+        }
+        $('#jobTableBody').html(rows.join(''));
+    }
+
+    async openDetail(id) {
+        this.selectedId = id;
+        $('#jobDetailPanel').removeAttr('hidden');
+        await this.loadDetail();
+        var _this = this;
+        if (this.detailHandle)
+            clearInterval(this.detailHandle);
+        this.detailHandle = setInterval(function () {
+            _this.loadDetail();
+        }, 2000);
+    }
+
+    closeDetail() {
+        this.selectedId = 0;
+        if (this.detailHandle) {
+            clearInterval(this.detailHandle);
+            this.detailHandle = null;
+        }
+        $('#jobDetailPanel').attr('hidden', true);
+    }
+
+    async loadDetail() {
+        if (!this.selectedId || this.loadingDetail)
+            return;
+        this.loadingDetail = true;
+        try {
+            var response = await fetch('/jobman/jobs/detail?pool=' + encodeURIComponent(this.poolName) + '&id=' + this.selectedId);
+            if (!response.ok)
+                throw new Error('Job detail failed: ' + response.status);
+            var item = await response.json();
+            this.renderDetail(item);
+            this.showError('');
+        }
+        catch (error) {
+            this.showError('Job detail could not be loaded.');
+            console.log(error);
+        }
+        finally {
+            this.loadingDetail = false;
+        }
+    }
+
+    renderDetail(item) {
+        $('#jobDetailId').text(item.id);
+        var args = item.argumentValues ? JSON.stringify(item.argumentValues) : '';
+        var types = item.propertyTypes ? item.propertyTypes.join(', ') : '';
+        var fields = [
+            ['Status', item.status],
+            ['Type', item.type],
+            ['Pool', item.pool],
+            ['Class', item.classType],
+            ['Method', item.methodName],
+            ['Tag', item.tag],
+            ['Schedule', item.schedule],
+            ['Cron', item.cron],
+            ['Next', this.formatTime(item.nextExecuteTime)],
+            ['Last', this.formatTime(item.lastExecuteTime)],
+            ['Retry', item.retryCount],
+            ['Duration', item.processTimeMs],
+            ['Description', item.description],
+            ['Parameter types', types],
+            ['Arguments', args]
+        ];
+        var html = [];
+        for (var i = 0; i < fields.length; i++) {
+            html.push('<div><dt>' + this.escapeHtml(fields[i][0]) + '</dt><dd>' + this.escapeHtml(fields[i][1] == null ? '' : fields[i][1]) + '</dd></div>');
+        }
+        $('#jobDetailFields').html(html.join(''));
+        $('#btnJobCancel').prop('disabled', !item.canCancel);
+        $('#btnJobRerun').prop('disabled', !item.canRerun);
+    }
+
+    async cancelJob() {
+        if (!this.selectedId)
+            return;
+        if (!window.confirm('Cancel this waiting job?'))
+            return;
+        await this.sendJobCommand('/jobman/jobs/cancel');
+    }
+
+    async rerunJob() {
+        if (!this.selectedId)
+            return;
+        if (!window.confirm('Rerun this job?'))
+            return;
+        await this.sendJobCommand('/jobman/jobs/rerun');
+    }
+
+    async sendJobCommand(url) {
+        try {
+            var response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pool: this.poolName, id: this.selectedId })
+            });
+            if (response.status === 409) {
+                var conflict = await response.json();
+                this.showError(conflict.message || 'Job status changed.');
+            }
+            else if (!response.ok) {
+                this.showError('Command failed: ' + response.status);
+            }
+            else {
+                this.showError('');
+            }
+            await this.loadDetail();
+            await this.loadList();
+        }
+        catch (error) {
+            this.showError('Command failed.');
+            console.log(error);
+        }
+    }
 }
 
 class WorkGraph {

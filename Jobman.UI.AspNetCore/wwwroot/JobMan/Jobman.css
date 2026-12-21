@@ -17,6 +17,23 @@
     font-weight: 600;
 }
 
+.jobman-header-nav {
+    display: flex;
+    gap: 12px;
+}
+
+.jobman-header-nav a,
+.jobman-back-link,
+.jobman-pool-link {
+    color: #0d6efd;
+    text-decoration: none;
+}
+
+.jobman-pool-row,
+.jobman-job-row {
+    cursor: pointer;
+}
+
 .jobman-header-meta {
     display: flex;
     align-items: center;
@@ -54,6 +71,98 @@
     white-space: nowrap;
 }
 
+.jobman-jobs-wrap {
+    padding: 16px 0 32px;
+}
+
+.jobman-jobs-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 12px;
+}
+
+.jobman-jobs-title {
+    font-size: 1.25rem;
+    margin: 4px 0 0;
+}
+
+.jobman-jobs-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.jobman-jobs-pager {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.jobman-page-error {
+    margin: 8px 0;
+    color: #b42318;
+}
+
+.jobman-pool-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.jobman-jobs-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+}
+
+.jobman-jobs-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.jobman-job-detail {
+    width: 360px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 16px;
+    padding: 16px;
+    background: #ffffff;
+    border: 1px solid #dde3ea;
+}
+
+.jobman-job-detail-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.jobman-job-detail-fields {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px 16px;
+}
+
+.jobman-job-detail-fields dt {
+    font-size: 0.8rem;
+    color: #667085;
+}
+
+.jobman-job-detail-fields dd {
+    margin: 0;
+    word-break: break-word;
+}
+
+.jobman-job-detail-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+}
+
 @media (max-width: 768px) {
     .jobman-header {
         flex-wrap: wrap;
@@ -61,5 +170,19 @@
 
     .jobman-header-meta {
         width: 100%;
+    }
+
+    .jobman-jobs-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .jobman-jobs-body {
+        flex-direction: column;
+    }
+
+    .jobman-job-detail {
+        width: 100%;
+        position: static;
     }
 }

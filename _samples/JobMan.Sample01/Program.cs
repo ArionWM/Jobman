@@ -77,8 +77,8 @@ namespace JobMan.Sample01
 
                 //if use SQL server storage change lines
                 //opt.UseInMemoryStorage();
-                //opt.UseSqlServerStorage("Data Source=.\\SQLEXPRESS;Initial Catalog=silJobmanExam;User Id=utest;Password=h354Msd782A;MultipleActiveResultSets=true;Pooling=true;Min Pool Size=10; Max Pool Size=500;TrustServerCertificate=True");
-                opt.UsePostgreSqlStorage("User ID=tuser1;Password=h4*3v34MU;Host=192.168.1.236;Port=5432;Database=vectortest02");
+               opt.UseSqlServerStorage("Data Source=.\\SQLEXPRESS;Initial Catalog=silJobmanExam;User Id=utest;Password=h354Msd782A;MultipleActiveResultSets=true;Pooling=true;Min Pool Size=10; Max Pool Size=500;TrustServerCertificate=True");
+               //opt.UsePostgreSqlStorage("User ID=tuser1;Password=h4*3v34MU;Host=192.168.1.236;Port=5432;Database=vectortest02");
             });
 
 

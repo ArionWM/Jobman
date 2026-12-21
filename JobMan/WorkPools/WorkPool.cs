@@ -26,6 +26,7 @@ namespace JobMan
         public IWorkPoolOptions Options { get; protected set; }
         public string Name { get; protected set; }
         public int EnabledWorkerCount { get { return this.Workers.Count(wrk => wrk.Status != WorkerStatus.Terminated && !wrk.IsDisposing); } }
+        public int PreProcessBufferCount => this.BufferCount;
         public IEnumerable<IWorker> Workers => _workers.Values;
         public WorkPoolStatus Status { get; protected set; }
         public WorkPoolMetrics Metrics { get; }
