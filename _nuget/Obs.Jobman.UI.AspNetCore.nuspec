@@ -14,7 +14,7 @@
 		<releaseNotes>
 			This is early release. But working in some applications and many customers ...
 		</releaseNotes>
-		<copyright>Copyright 2025 ArionWm</copyright>
+		<copyright>Copyright 2027 ArionWm</copyright>
 		<tags>Job Server Background Processing Recurring Jobs Thread Pool</tags>
 		<requireLicenseAcceptance>false</requireLicenseAcceptance>
 		<readme>docs\README.md</readme>

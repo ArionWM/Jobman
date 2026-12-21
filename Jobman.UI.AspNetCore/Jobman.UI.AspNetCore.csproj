@@ -21,7 +21,7 @@
 		<Title>JobMan UI Library for AspNetCore</Title>
 		<Authors>ArionWm (Türkay Kaynak)</Authors>
 		<Description>Jobman is "high performance", scalable, persistable, embedded producer-consumer (background processing) job server for .NET.</Description>
-		<Copyright>Copyright 2025 ArionWm</Copyright>
+		<Copyright>Copyright 2027 ArionWm</Copyright>
 		<PackageProjectUrl>https://github.com/ArionWM/Jobman</PackageProjectUrl>
 		<PackageReadmeFile>ReadMe.md</PackageReadmeFile>
 		<RepositoryUrl>https://github.com/ArionWM/Jobman.git</RepositoryUrl>

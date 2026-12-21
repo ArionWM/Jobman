@@ -9,6 +9,15 @@ namespace JobMan
 {
     public static class ServiceExtensions
     {
+        internal static void CheckDefaultPool(this IWorkServerOptions options)
+        {
+            if (!options.PoolOptions.Any(po => po.Name == WorkPoolOptions.POOL_DEFAULT))
+                options.AddPool(WorkPoolOptions.POOL_DEFAULT, opt =>
+                {
+                    opt.StorageOptions = DefaultStorageFactory.DefaultOptions;
+                });
+        }
+
         public static void AddJobMan(this IServiceCollection services, Action<IWorkServerOptions> options)
         {
             //TODO: Use Options pattern
@@ -23,11 +32,7 @@ namespace JobMan
 
                 options.Invoke(wsOptions);
 
-                if (!wsOptions.PoolOptions.Any(po => po.Name == WorkPoolOptions.POOL_DEFAULT))
-                    wsOptions.AddPool(WorkPoolOptions.POOL_DEFAULT, opt =>
-                    {
-                        opt.StorageOptions = DefaultStorageFactory.DefaultOptions;
-                    });
+                wsOptions.CheckDefaultPool();
 
                 WorkServer server = new WorkServer(wsOptions, sp.GetService<ILogger<WorkServer>>());
                 JobManGlobals.Server = server;

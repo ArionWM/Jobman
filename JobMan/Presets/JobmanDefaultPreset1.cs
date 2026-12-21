@@ -95,6 +95,8 @@ public static class JobmanDefaultPreset1
                 int? notificationThreadCount = null
                 )
     {
+        opt.CheckDefaultPool();
+
         var defaultPoolOptions = opt[POOL_Default];
         defaultPoolOptions.ThreadCount = defaultThreadCount;
 
