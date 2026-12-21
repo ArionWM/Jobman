@@ -1,0 +1,10 @@
+<Project>
+	<PropertyGroup>
+		<JobManAssemblyInfoPath>$(MSBuildThisFileDirectory)JobManGlobalAssemblyInfo.cs</JobManAssemblyInfoPath>
+		<JobManAssemblyInfoText>$([System.IO.File]::ReadAllText($(JobManAssemblyInfoPath)))</JobManAssemblyInfoText>
+		<JobManVersion>$([System.Text.RegularExpressions.Regex]::Match($(JobManAssemblyInfoText), 'VERSION\s*=\s*[\x22]([^\x22]+)[\x22]').Groups[1].Value)</JobManVersion>
+		<Version>$(JobManVersion)</Version>
+		<PackageVersion>$(JobManVersion)</PackageVersion>
+		<VersionPrefix>$(JobManVersion)</VersionPrefix>
+	</PropertyGroup>
+</Project>

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace JobMan;
 
-public static class TextExtensions
+internal static class TextExtensions
 {
     /// <summary>
     /// http://www.codeproject.com/KB/database/Alphanumaric_incriment/Alphanumaric_incriment_src.zip

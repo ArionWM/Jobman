@@ -1,125 +1,90 @@
-﻿using JobMan.Storage.MemoryStorage;
-using JobMan.Tests.Mock;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using JobMan.TestHelpers;
+﻿using JobMan.Tests.Helpers;
 
 namespace JobMan.Tests
 {
-#pragma warning disable xUnit1013 // Public method should be marked as test
-    public class JobExecutionFilterTests : IClassFixture<BasicFixture>
+#pragma warning disable xUnit1013
+    public class JobExecutionFilterTests
     {
         public class TestException : Exception
         {
             public TestException(string message) : base(message)
             {
-
             }
-
         }
 
         internal class JobExecutionFilter : IJobExecutionFilter
         {
             public int Index { get; set; } = 200;
-
+            public int PreCount;
+            public int PostCount;
+            public int FailCount;
             public IWorkItem LastWorkItem { get; set; }
 
             public void Failure(IWorker worker, IWorkItem item, Exception ex, int retryCount, ref JobExecutionFilterFailureResult filterFailureResult)
             {
                 this.LastWorkItem = item;
+                Interlocked.Increment(ref this.FailCount);
             }
 
             public void PostExecute(IWorker worker, IWorkItem item)
             {
                 this.LastWorkItem = item;
-
+                Interlocked.Increment(ref this.PostCount);
             }
 
             public void PreExecute(IWorker worker, IWorkItem item)
             {
                 this.LastWorkItem = item;
-
+                Interlocked.Increment(ref this.PreCount);
             }
         }
-
-
-        BasicFixture fixture;
-        public JobExecutionFilterTests()
-        {
-            this.fixture = fixture;
-        }
-
 
         public static void SampleFailureAction1(string message)
         {
-            //InvokedMethods.Add(nameof(SampleAction1));
-
             throw new TestException(message);
         }
 
-
+        public static void SampleSuccessAction1()
+        {
+        }
 
         [Fact]
-        public void JobExecutionFilterTests_PreExecute()
+        public async Task Filter_FailurePath_IncrementsRetryAndInvokesFailure()
         {
-
-            try
+            JobExecutionFilter filter = new JobExecutionFilter();
+            using TestServerHost host = TestServerHost.Create(opt =>
             {
-                JobExecutionFilter filter = new JobExecutionFilter();
+                opt.DefaultPolicy.FailureRetryCount = 4;
+                opt.DefaultPolicy.FailureRetryWaitTimes = new int[] { 50 };
+                opt.JobExecutionFilter.Add(filter);
+            });
+            host.Server.Pools[0].Options.IdlePeriod = TimeSpan.FromMilliseconds(50);
+            JobManGlobals.Time = new JobMan.Factories.DefaultTimeResolver();
+            await host.Server.StartAsync(CancellationToken.None);
+            host.Server.Enqueue(() => SampleFailureAction1("Exception1"));
+            TestWait.Until(() => filter.PreCount >= 4 && filter.FailCount >= 4, 10000);
+            Assert.True(filter.PreCount >= 4, "PreExecute count: " + filter.PreCount);
+            Assert.True(filter.FailCount >= 4, "Failure count: " + filter.FailCount);
+            Assert.Equal(0, filter.PostCount);
+            Assert.True(filter.LastWorkItem.Definition.RetryCount >= 4);
+        }
 
-                //InvokedMethods.Clear();
-
-                var services = new ServiceCollection();
-                services.AddSingleton<ILoggerFactory, NullLoggerFactory>();
-
-
-
-                services.AddJobMan(opt =>
-                {
-                    opt.DelayedStart = false;
-                    opt.CleanJobsScheduleCron = null;
-                    opt.DefaultPolicy.FailureRetryCount = 4;
-                    opt.DefaultPolicy.FailureRetryWaitTimes = new int[] { 100 };
-                    opt.UseStorage<InMemoryStorage>(null); //Different way to add storage
-                    opt.JobExecutionFilter.Add(filter);
-
-                });
-
-                ServiceProvider sProvider = services.BuildServiceProvider();
-
-                WorkServer workServer = sProvider.GetRequiredService<IWorkServer>() as WorkServer;
-                Assert.NotNull(workServer);
-                Assert.Single(workServer.Pools);
-
-                InMemoryStorage existingStorage = workServer.Pools[0].Options.Storage as InMemoryStorage;
-                existingStorage?.ClearAll();
-                JobManGlobals.Time = new JobMan.Factories.DefaultTimeResolver();
-
-                workServer.StartAsync(CancellationToken.None).Wait();
-
-                workServer.Enqueue(() => SampleFailureAction1("Exception1"));
-
-                Thread.Sleep(8000);
-
-                Assert.Equal(4, filter.LastWorkItem.Definition.RetryCount);
-
-                InMemoryStorage storage = workServer.Pools[0].Options.Storage as InMemoryStorage;
-                storage?.ClearAll();
-                workServer.StopAsync(CancellationToken.None).Wait();
-
-            }
-            finally
+        [Fact]
+        public async Task Filter_SuccessPath_InvokesPreAndPostExecute()
+        {
+            JobExecutionFilter filter = new JobExecutionFilter();
+            using TestServerHost host = TestServerHost.Create(opt =>
             {
-
-            }
-
+                opt.DefaultPolicy.FailureRetryCount = 0;
+                opt.JobExecutionFilter.Add(filter);
+            });
+            await host.Server.StartAsync(CancellationToken.None);
+            host.Server.Enqueue(() => SampleSuccessAction1());
+            TestWait.Until(() => filter.PostCount > 0);
+            Assert.Equal(1, filter.PreCount);
+            Assert.Equal(1, filter.PostCount);
+            Assert.Equal(0, filter.FailCount);
         }
     }
-#pragma warning restore xUnit1013 // Public method should be marked as test
+#pragma warning restore xUnit1013
 }

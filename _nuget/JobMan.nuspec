@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
 	<metadata>
 		<id>JobMan</id>
-		<version>0.4.3</version>
+		<version>$version$</version>
 		<title>JobMan</title>
 		<authors>ArionWm (Türkay Kaynak)</authors>
 		<owners>ArionWm (Türkay Kaynak)</owners>
@@ -30,11 +30,11 @@
 		</dependencies>
 	</metadata>
 	<files>
-		<file src="..\Jobman.UI.AspNetCore/bin/x64/Debug/JobMan.Abstractions.dll" target="lib\netstandard2.1\JobMan.Abstractions.dll" />
-		<file src="..\Jobman.UI.AspNetCore/bin/x64/Debug/JobMan.Abstractions.pdb" target="lib\netstandard2.1\JobMan.Abstractions.pdb" />
-		<file src="..\Jobman.UI.AspNetCore/bin/x64/Debug/JobMan.dll" target="lib\netstandard2.1\JobMan.dll" />
-		<file src="..\Jobman.UI.AspNetCore/bin/x64/Debug/JobMan.pdb" target="lib\netstandard2.1\JobMan.pdb" />
-		<file src=".\Contents/ReadMe.md" target="docs\README.md" />
+		<file src="..\JobMan.Abstractions\bin\Release\netstandard2.1\JobMan.Abstractions.dll" target="lib\netstandard2.1\JobMan.Abstractions.dll" />
+		<file src="..\JobMan.Abstractions\bin\Release\netstandard2.1\JobMan.Abstractions.pdb" target="lib\netstandard2.1\JobMan.Abstractions.pdb" />
+		<file src="..\JobMan\bin\Release\netstandard2.1\JobMan.dll" target="lib\netstandard2.1\JobMan.dll" />
+		<file src="..\JobMan\bin\Release\netstandard2.1\JobMan.pdb" target="lib\netstandard2.1\JobMan.pdb" />
+		<file src=".\Contents\ReadMe.md" target="docs\README.md" />
 		<file src=".\Contents\License.txt" target="" />
 	</files>
 </package>

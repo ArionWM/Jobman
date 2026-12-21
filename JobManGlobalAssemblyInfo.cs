@@ -11,12 +11,15 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyInformationalVersion(JobManAssembly.VERSION)]
 //#pragma warning restore CS0436 // Type conflicts with imported type
 
+[assembly: InternalsVisibleTo("JobMan")]
 [assembly: InternalsVisibleTo("JobMan.Tests")]
+[assembly: InternalsVisibleTo("JobMan.Storage.PostgreSql")]
+[assembly: InternalsVisibleTo("JobMan.Storage.SqlServer")]
 [assembly: InternalsVisibleTo("Jobman.UI.AspNetCore")]
 
 #pragma warning disable CS8600
 public static class JobManAssembly
 {
     //TODO: TypeHelper
-    public const string VERSION = "0.4.3.00016";
+    public const string VERSION = "0.4.8.00017";
 }

@@ -5,7 +5,7 @@ using System.Text;
 
 namespace JobMan;
 
-public static class JobmanHelperExtensions
+internal static class JobmanHelperExtensions
 {
     public static readonly DateTimeOffset MinDateTime = new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero);
 

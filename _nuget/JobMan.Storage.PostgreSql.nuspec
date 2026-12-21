@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
 	<metadata>
 		<id>JobMan.Storage.PostgreSql</id>
-		<version>0.4.3</version>
+		<version>$version$</version>
 		<title>JobMan PostgreSql Connection</title>
 		<authors>ArionWm (Türkay Kaynak)</authors>
 		<owners>ArionWm (Türkay Kaynak)</owners>
@@ -19,10 +19,9 @@
 		<requireLicenseAcceptance>false</requireLicenseAcceptance>
 		<readme>docs\README.md</readme>
 		<license type="file">License.txt</license>
-
 		<dependencies>
 			<group targetFramework="netstandard2.1">
-				<dependency id="JobMan" version="0.4.3" />
+				<dependency id="JobMan" version="$version$" />
 				<dependency id="Microsoft.Extensions.DependencyInjection.Abstractions" version="7.0.0" />
 				<dependency id="Microsoft.Extensions.Logging" version="7.0.0" />
 				<dependency id="Microsoft.Extensions.Logging.Abstractions" version="7.0.0" />
@@ -30,14 +29,12 @@
 				<dependency id="System.Collections.Immutable" version="7.0.10" />
 				<dependency id="Npgsql" version="7.0.10" />
 			</group>
-
 		</dependencies>
 	</metadata>
 	<files>
-		<file src="../JobMan.Storage.PostgreSql/bin/Debug/netstandard2.1/JobMan.Storage.PostgreSql.dll" target="lib\netstandard2.1\JobMan.Storage.PostgreSql.dll" />
-		<file src="../JobMan.Storage.PostgreSql/bin/Debug/netstandard2.1/JobMan.Storage.PostgreSql.pdb" target="lib\netstandard2.1\JobMan.Storage.PostgreSql.pdb" />
-		<file src="./Contents/ReadMe.md" target="docs\README.md" />
-		<file src="./Contents\License.txt" target="" />
-
+		<file src="..\JobMan.Storage.PostgreSql\bin\Release\netstandard2.1\JobMan.Storage.PostgreSql.dll" target="lib\netstandard2.1\JobMan.Storage.PostgreSql.dll" />
+		<file src="..\JobMan.Storage.PostgreSql\bin\Release\netstandard2.1\JobMan.Storage.PostgreSql.pdb" target="lib\netstandard2.1\JobMan.Storage.PostgreSql.pdb" />
+		<file src=".\Contents\ReadMe.md" target="docs\README.md" />
+		<file src=".\Contents\License.txt" target="" />
 	</files>
 </package>
