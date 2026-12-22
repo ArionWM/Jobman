@@ -127,6 +127,61 @@ public class ServerBehaviorTests
     }
 
     [Fact]
+    public async Task Stop_WithIdleWorkersOnEmptyQueue_ReachesStopped()
+    {
+        using TestServerHost host = TestServerHost.Create(opt =>
+        {
+            opt.AddPool(WorkPoolOptions.POOL_DEFAULT, pool => pool.ThreadCount = 1);
+            opt.UseInMemoryStorage();
+        });
+        await host.Server.StartAsync(CancellationToken.None);
+        IWorkPool pool = host.Server.Pools.Single(entry => entry.Name == WorkPoolOptions.POOL_DEFAULT);
+        TestWait.Until(() => pool.Workers.Any(worker => worker.Status == WorkerStatus.Idle));
+        await host.Server.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(WorkServerStatus.Stopped, host.Server.Status);
+        Assert.Equal(WorkPoolStatus.Stopped, pool.Status);
+    }
+
+    [Fact]
+    public async Task Start_AfterStop_RunsNewJob()
+    {
+        using TestServerHost host = TestServerHost.Create();
+        await host.Server.StartAsync(CancellationToken.None);
+        host.Server.Enqueue(() => RecordJob());
+        TestWait.Until(() => Invoked.Contains(nameof(RecordJob)));
+        await host.Server.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(WorkServerStatus.Stopped, host.Server.Status);
+        while (Invoked.TryTake(out _))
+        {
+        }
+        await host.Server.StartAsync(CancellationToken.None);
+        host.Server.Enqueue(() => RecordJob());
+        TestWait.Until(() => Invoked.Contains(nameof(RecordJob)));
+        Assert.Equal(WorkServerStatus.Active, host.Server.Status);
+    }
+
+    [Fact]
+    public async Task DirectEnqueue_IsTakenByIdleWorker()
+    {
+        using TestServerHost host = TestServerHost.Create(opt =>
+        {
+            opt.AddPool(WorkPoolOptions.POOL_DEFAULT, pool =>
+            {
+                pool.ThreadCount = 1;
+                pool.IdlePeriod = TimeSpan.FromSeconds(30);
+            });
+            opt.UseInMemoryStorage();
+        });
+        await host.Server.StartAsync(CancellationToken.None);
+        IWorkPool pool = host.Server.Pools.Single(entry => entry.Name == WorkPoolOptions.POOL_DEFAULT);
+        TestWait.Until(() => pool.Workers.Any(worker => worker.Status == WorkerStatus.Idle));
+        host.Server.Enqueue(() => RecordJob());
+        TestWait.Until(() => Invoked.Contains(nameof(RecordJob)), 2000);
+        IWorkItemDefinition item = host.Storage.Items.Values.Single(entry => entry.Data.MethodName == nameof(RecordJob));
+        TestWait.Until(() => host.Storage.Get(item.Id).Status == WorkItemStatus.Completed);
+    }
+
+    [Fact]
     public async Task Stop_ReturnsBufferedItemsToWaiting()
     {
         using TestServerHost host = TestServerHost.Create(opt =>

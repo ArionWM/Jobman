@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Channels;
 
 namespace JobMan
 {
@@ -12,14 +13,19 @@ namespace JobMan
         private DateTimeOffset _lastMetricUpdate = DateTimeOffset.MinValue;
         private int _bufferCount;
         readonly object _bufferLock = new object();
+        readonly object _queueWaitLock = new object();
+        readonly Channel<IWorkItem> _preProcessBuffer = Channel.CreateUnbounded<IWorkItem>(new UnboundedChannelOptions
+        {
+            SingleReader = false,
+            SingleWriter = false
+        });
+        CancellationTokenSource _queueWait = new CancellationTokenSource();
 
         protected ConcurrentDictionary<Guid, IWorker> _workers = new ConcurrentDictionary<Guid, IWorker>();
-        protected ConcurrentQueue<IWorkItem> _preProcessBuffer = new ConcurrentQueue<IWorkItem>();
         protected Thread _managerThread;
         protected Thread _metricsThread;
         protected IWorkServer _server;
         protected IWorker[] EnabledWorkers { get { return this.Workers.Where(wrk => wrk.Status != WorkerStatus.Terminated).ToArray(); } }
-        protected ConcurrentQueue<IWorkItem> PreProcessBuffer => _preProcessBuffer;
         protected ILogger logger;
 
         public int Index { get; set; } = 1000;
@@ -60,7 +66,8 @@ namespace JobMan
 
         public void EnqueueDirect(IWorkItem item)
         {
-            this.PreProcessBuffer.Enqueue(item);
+            if (!this._preProcessBuffer.Writer.TryWrite(item))
+                throw new InvalidOperationException($"Workpool ({this.Name}) preprocess channel rejected the item.");
             Interlocked.Increment(ref _bufferCount);
         }
 
@@ -242,9 +249,9 @@ namespace JobMan
             if (cancellationToken.IsCancellationRequested)
                 return null;
 
-            do
+            while (true)
             {
-                if (this.PreProcessBuffer.TryDequeue(out IWorkItem wItem))
+                if (this._preProcessBuffer.Reader.TryRead(out IWorkItem wItem))
                 {
                     Interlocked.Decrement(ref _bufferCount);
                     return wItem;
@@ -256,10 +263,22 @@ namespace JobMan
                 if (this.Status != WorkPoolStatus.Active)
                     return null;
 
-                if (cancellationToken.WaitHandle.WaitOne(100))
+                CancellationToken queueWaitToken;
+                lock (this._queueWaitLock)
+                    queueWaitToken = this._queueWait.Token;
+
+                try
+                {
+                    using CancellationTokenSource linkedWait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, queueWaitToken);
+                    bool canRead = this._preProcessBuffer.Reader.WaitToReadAsync(linkedWait.Token).AsTask().GetAwaiter().GetResult();
+                    if (!canRead)
+                        return null;
+                }
+                catch (OperationCanceledException)
+                {
                     return null;
+                }
             }
-            while (true);
         }
 
         public void UpdateStatus(IWorkItem workItem)
@@ -271,6 +290,7 @@ namespace JobMan
         {
             if (this.Status != WorkPoolStatus.Active)
             {
+                this.ResetQueueWait();
                 this.Status = WorkPoolStatus.Active;
 
                 if (this.Options.Storage == null)
@@ -288,6 +308,7 @@ namespace JobMan
         public async Task StopAsync()
         {
             this.Status = WorkPoolStatus.WaitingStop;
+            this.CancelQueueWait();
             this.ReturnBufferedItemsToStorage();
 
             while (!this.Workers.All(wrk => wrk.Status == WorkerStatus.Stopped || wrk.Status == WorkerStatus.Terminated))
@@ -308,11 +329,33 @@ namespace JobMan
 
         void ReturnBufferedItemsToStorage()
         {
-            while (this.PreProcessBuffer.TryDequeue(out IWorkItem workItem))
+            while (this._preProcessBuffer.Reader.TryRead(out IWorkItem workItem))
             {
                 Interlocked.Decrement(ref _bufferCount);
                 workItem.Definition.Status = WorkItemStatus.WaitingProcess;
                 this.Options.Storage.UpdateStatus(workItem.Definition);
+            }
+        }
+
+        void ResetQueueWait()
+        {
+            lock (this._queueWaitLock)
+            {
+                if (this._queueWait != null && !this._queueWait.IsCancellationRequested)
+                    return;
+
+                CancellationTokenSource previous = this._queueWait;
+                this._queueWait = new CancellationTokenSource();
+                previous?.Dispose();
+            }
+        }
+
+        void CancelQueueWait()
+        {
+            lock (this._queueWaitLock)
+            {
+                if (this._queueWait != null && !this._queueWait.IsCancellationRequested)
+                    this._queueWait.Cancel();
             }
         }
 
@@ -342,6 +385,7 @@ namespace JobMan
                 if (disposing)
                 {
                     this.Status = WorkPoolStatus.Terminated;
+                    this.CancelQueueWait();
                     _managerThread.Join();
                     _metricsThread.Join();
                 }

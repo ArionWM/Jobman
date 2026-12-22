@@ -21,5 +21,5 @@ using System.Runtime.CompilerServices;
 public static class JobManAssembly
 {
     //TODO: TypeHelper
-    public const string VERSION = "0.4.9.00018";
+    public const string VERSION = "0.5.0.00019";
 }
