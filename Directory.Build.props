@@ -6,5 +6,6 @@
 		<Version>$(JobManVersion)</Version>
 		<PackageVersion>$(JobManVersion)</PackageVersion>
 		<VersionPrefix>$(JobManVersion)</VersionPrefix>
+		<TargetFramework>net10.0</TargetFramework>
 	</PropertyGroup>
 </Project>

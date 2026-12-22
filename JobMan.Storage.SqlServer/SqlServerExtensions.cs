@@ -1,12 +1,4 @@
 ﻿using JobMan.Storage.SqlServer;
-using Microsoft.Extensions.Logging;
-using Microsoft.Identity.Client.Extensions.Msal;
-using System.Text.Json;
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Text;
-using System.Text.Json.Serialization;
 
 namespace JobMan;
 

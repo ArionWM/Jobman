@@ -4,13 +4,13 @@
 
 ### Without UI
 
-.NET Framework or .NET Core 3.1 or later.
+.NET 10 or later.
 
-Microsoft Dependency Injection 
+Microsoft Dependency Injection
 
 ### With UI
 
-.NET 7 or later.
+.NET 10 or later.
 
 ## Installation
 

@@ -103,6 +103,30 @@ public class ServerBehaviorTests
     }
 
     [Fact]
+    public async Task StartAndStop_WithMultiplePools_ReachesStopped()
+    {
+        using TestServerHost host = TestServerHost.Create(opt =>
+        {
+            opt.AddPool("Low", pool => pool.ThreadCount = 2);
+            opt.AddPool("Lowest", pool => pool.ThreadCount = 2);
+            opt.AddPool("Indexing", pool => pool.ThreadCount = 1);
+            opt.AddPool("Signals", pool => pool.ThreadCount = 2);
+            opt.AddPool("Mailing", pool => pool.ThreadCount = 1);
+            opt.UseInMemoryStorage();
+        });
+        await host.Server.StartAsync(CancellationToken.None);
+        Assert.Equal(6, host.Server.Pools.Length);
+        Assert.Equal(WorkServerStatus.Active, host.Server.Status);
+        await host.Server.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(WorkServerStatus.Stopped, host.Server.Status);
+        Assert.All(host.Server.Pools, pool => Assert.Equal(WorkPoolStatus.Stopped, pool.Status));
+        await host.Server.StartAsync(CancellationToken.None);
+        Assert.Equal(WorkServerStatus.Active, host.Server.Status);
+        await host.Server.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(WorkServerStatus.Stopped, host.Server.Status);
+    }
+
+    [Fact]
     public async Task Stop_ReturnsBufferedItemsToWaiting()
     {
         using TestServerHost host = TestServerHost.Create(opt =>

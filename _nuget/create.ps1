@@ -37,7 +37,7 @@ dotnet build $verifyProject -c Release --nologo
 if ($LASTEXITCODE -ne 0) {
 	throw "Surum dogrulama araci derlenemedi."
 }
-$verifyDll = Join-Path $nugetDirectory "VerifyJobManPackages\bin\Release\net7.0\VerifyJobManPackages.dll"
+$verifyDll = Join-Path $nugetDirectory "VerifyJobManPackages\bin\Release\net10.0\VerifyJobManPackages.dll"
 dotnet $verifyDll $outputDirectory $packageVersion
 if ($LASTEXITCODE -ne 0) {
 	throw "Paket surum dogrulamasi basarisiz."

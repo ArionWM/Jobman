@@ -85,6 +85,17 @@ public class PolicyFilterAndTimeTests : IDisposable
     }
 
     [Fact]
+    public void FilterManager_AddAndRemove_AllowsConcurrentCalls()
+    {
+        JobFilterManager manager = new JobFilterManager();
+        RecordingFilter[] filters = Enumerable.Range(0, 32).Select(index => new RecordingFilter(index, "filter" + index, new List<string>())).ToArray();
+        Parallel.ForEach(filters, filter => manager.Add(filter));
+        Assert.Equal(32, manager.GetFilters().Length);
+        Parallel.ForEach(filters, filter => manager.Remove(filter));
+        Assert.Empty(manager.GetFilters());
+    }
+
+    [Fact]
     public void TimeResolver_ReturnsNextCronOccurrenceInUtc()
     {
         DefaultTimeResolver resolver = new DefaultTimeResolver();

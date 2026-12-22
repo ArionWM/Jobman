@@ -20,20 +20,20 @@
 		<readme>docs\README.md</readme>
 		<license type="file">License.txt</license>
 		<dependencies>
-			<group targetFramework="netstandard2.1">
-				<dependency id="Microsoft.Extensions.DependencyInjection.Abstractions" version="7.0.0" />
-				<dependency id="Microsoft.Extensions.Logging" version="7.0.0" />
-				<dependency id="Microsoft.Extensions.Logging.Abstractions" version="7.0.0" />
+			<group targetFramework="net10.0">
+				<dependency id="Microsoft.Extensions.DependencyInjection.Abstractions" version="10.0.16" />
+				<dependency id="Microsoft.Extensions.Hosting.Abstractions" version="10.0.16" />
+				<dependency id="Microsoft.Extensions.Logging" version="10.0.16" />
+				<dependency id="Microsoft.Extensions.Logging.Abstractions" version="10.0.16" />
 				<dependency id="NCrontab" version="3.3.3" />
-				<dependency id="System.Collections.Immutable" version="7.0.0" />
 			</group>
 		</dependencies>
 	</metadata>
 	<files>
-		<file src="..\JobMan.Abstractions\bin\Release\netstandard2.1\JobMan.Abstractions.dll" target="lib\netstandard2.1\JobMan.Abstractions.dll" />
-		<file src="..\JobMan.Abstractions\bin\Release\netstandard2.1\JobMan.Abstractions.pdb" target="lib\netstandard2.1\JobMan.Abstractions.pdb" />
-		<file src="..\JobMan\bin\Release\netstandard2.1\JobMan.dll" target="lib\netstandard2.1\JobMan.dll" />
-		<file src="..\JobMan\bin\Release\netstandard2.1\JobMan.pdb" target="lib\netstandard2.1\JobMan.pdb" />
+		<file src="..\JobMan.Abstractions\bin\Release\net10.0\JobMan.Abstractions.dll" target="lib\net10.0\JobMan.Abstractions.dll" />
+		<file src="..\JobMan.Abstractions\bin\Release\net10.0\JobMan.Abstractions.pdb" target="lib\net10.0\JobMan.Abstractions.pdb" />
+		<file src="..\JobMan\bin\Release\net10.0\JobMan.dll" target="lib\net10.0\JobMan.dll" />
+		<file src="..\JobMan\bin\Release\net10.0\JobMan.pdb" target="lib\net10.0\JobMan.pdb" />
 		<file src=".\Contents\ReadMe.md" target="docs\README.md" />
 		<file src=".\Contents\License.txt" target="" />
 	</files>

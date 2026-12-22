@@ -6,35 +6,45 @@ namespace JobMan
 {
     public class SortedListWithSameKeys<TItem>
     {
+        readonly object _sync = new object();
         SortedDictionary<long, TItem> _dict = new SortedDictionary<long, TItem>();
 
-        public IEnumerable<TItem> List { get { return _dict.Values; } }
+        public IEnumerable<TItem> List
+        {
+            get
+            {
+                lock (this._sync)
+                    return _dict.Values.ToArray();
+            }
+        }
 
         public void Add(int index, TItem item)
         {
-            long _index = Convert.ToInt64(index) * 1000;
-            while (_dict.ContainsKey(_index))
-                _index++;
-
-            _dict[_index] = item;
+            lock (this._sync)
+            {
+                long _index = Convert.ToInt64(index) * 1000;
+                while (_dict.ContainsKey(_index))
+                    _index++;
+                _dict[_index] = item;
+            }
         }
-
 
         public void Remove(TItem item)
         {
-            long key = -1;
-            foreach (var kvp in _dict)
+            lock (this._sync)
             {
-                if (kvp.Value.Equals(item))
+                long key = -1;
+                foreach (var kvp in _dict)
                 {
-                    key = kvp.Key;
-                    break;
+                    if (kvp.Value.Equals(item))
+                    {
+                        key = kvp.Key;
+                        break;
+                    }
                 }
+                if (key != -1)
+                    _dict.Remove(key);
             }
-
-            if (key != -1)
-                _dict.Remove(key);
-
         }
     }
 }
