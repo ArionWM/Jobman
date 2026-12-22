@@ -7,5 +7,7 @@
 		<PackageVersion>$(JobManVersion)</PackageVersion>
 		<VersionPrefix>$(JobManVersion)</VersionPrefix>
 		<TargetFramework>net10.0</TargetFramework>
+		<MicrosoftExtensionsVersion>10.0.16</MicrosoftExtensionsVersion>
+		<MicrosoftBclCryptographyVersion>10.0.16</MicrosoftBclCryptographyVersion>
 	</PropertyGroup>
 </Project>

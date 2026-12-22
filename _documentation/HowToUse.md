@@ -8,25 +8,29 @@
 
 Microsoft Dependency Injection
 
+`System.Text.Json` ships with .NET 10. A separate package reference is not required.
+
 ### With UI
 
 .NET 10 or later.
+
+Jobman UI is an ASP.NET Core MVC area with controllers.
 
 ## Installation
 
 1. Install the Jobman NuGet package:
    ```
-   dotnet add package Jobman
+   dotnet add package JobMan
    ```
 
 2. Install Storage Package:
    ```
-   dotnet add package Jobman.Storage.SQLServer
+   dotnet add package JobMan.Storage.SqlServer
    ```
 
    or
    ```
-   dotnet add package Jobman.Storage.PostgreSQL
+   dotnet add package JobMan.Storage.PostgreSql
    ```
 
 3. Install the Jobman UI package (optional):
@@ -39,11 +43,11 @@ Microsoft Dependency Injection
 Add jobman service and configure for Work Pools and Storages in your application startup.
 
    ```csharp
-   using Jobman;
+   using JobMan;
 
    var builder = WebApplication.CreateBuilder(args);
-   //or 
-   var builder = Host.CreateDefaultBuilder(args)
+   // or, for a worker service without UI:
+   // var builder = Host.CreateApplicationBuilder(args);
 
    builder.Services.AddJobMan(opt =>
             {
@@ -76,8 +80,6 @@ Add jobman service and configure for Work Pools and Storages in your application
 
                 opt.UsePostgreSqlStorage("Connection string");
             });
-
-   
    ```
 
 ### Default Pool
@@ -86,14 +88,12 @@ Jobman automatically creates a *default* pool named *Default* if you don't add "
 
 ## Add UI
 
-To add the Jobman UI, you need to install the Jobman.UI package and configure it in your application:
+To add the Jobman UI, you need to install the Jobman.UI.AspNetCore package and configure it in your application:
 
-Jobman UI is added under *Jobman* area ..
+Jobman UI is added under the *JobMan* area. Use a web application host; `UseJobManUi` requires ASP.NET Core MVC.
 
 ```csharp
 var builder = WebApplication.CreateBuilder(args);
-//or 
-var builder = Host.CreateDefaultBuilder(args)
 
 ...
 
@@ -101,7 +101,7 @@ var app = builder.Build();
 
 ...
 
-app.UseJobManUi(); // <-- Add JobMan UI for application ('/jobman')
+app.UseJobManUi(); // Add JobMan UI for the application ('/jobman')
 
 ...
 

@@ -1,8 +1,8 @@
 # Jobman
 
-Jobman is *high performance*, *stable*, persistent, embedded producer-consumer (background processing) job server for .NET. 
+Jobman is *high performance*, *stable*, persistent, embedded producer-consumer (background processing) job server for .NET.
 
-Compatible with PostgreSQL, MySQL, MS SQL Server, and various other databases.
+Requires .NET 10 or later. Storage packages support PostgreSQL and Microsoft SQL Server. Jobman UI is an ASP.NET Core MVC area. `System.Text.Json` is provided by the .NET 10 runtime.
 
 ## Use Cases
 
@@ -46,7 +46,7 @@ Core objective is to provide a codebase that prioritizes performance and simplic
 
 ## Packages (nuget)
 
-- [Jobman](https://www.nuget.org/packages/Jobman/) - Main package
-- [Jobman.UI.AspNetCore](https://www.nuget.org/packages/Jobman.Ui.AspNetCore/) - UI package
+- [JobMan](https://www.nuget.org/packages/JobMan/) - Main package
+- [Jobman.UI.AspNetCore](https://www.nuget.org/packages/Jobman.UI.AspNetCore/) - UI package
 - [JobMan.Storage.SqlServer](https://www.nuget.org/packages/JobMan.Storage.SqlServer/) - SQL Server storage package
 - [JobMan.Storage.PostgreSql](https://www.nuget.org/packages/JobMan.Storage.PostgreSql/) - PostgreSQL storage package

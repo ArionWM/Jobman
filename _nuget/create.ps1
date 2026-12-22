@@ -9,7 +9,17 @@ if ($assemblyInfoText -notmatch 'VERSION\s*=\s*"([^"]+)"') {
 }
 $jobManVersion = [Version]$Matches[1]
 $packageVersion = $jobManVersion.ToString()
-Write-Host "JobManVersion=$($Matches[1]) PackageVersion=$packageVersion"
+$directoryBuildPropsPath = Join-Path $repositoryRoot "Directory.Build.props"
+$directoryBuildPropsText = Get-Content -LiteralPath $directoryBuildPropsPath -Raw
+if ($directoryBuildPropsText -notmatch '<MicrosoftExtensionsVersion>([^<]+)</MicrosoftExtensionsVersion>') {
+	throw "Directory.Build.props icinde MicrosoftExtensionsVersion bulunamadi."
+}
+$microsoftExtensionsVersion = $Matches[1]
+if ($directoryBuildPropsText -notmatch '<MicrosoftBclCryptographyVersion>([^<]+)</MicrosoftBclCryptographyVersion>') {
+	throw "Directory.Build.props icinde MicrosoftBclCryptographyVersion bulunamadi."
+}
+$microsoftBclCryptographyVersion = $Matches[1]
+Write-Host "JobManVersion=$($jobManVersion) PackageVersion=$packageVersion MicrosoftExtensionsVersion=$microsoftExtensionsVersion MicrosoftBclCryptographyVersion=$microsoftBclCryptographyVersion"
 dotnet build (Join-Path $repositoryRoot "JobMan.sln") -c Release --nologo
 if ($LASTEXITCODE -ne 0) {
 	throw "Release derlemesi basarisiz."
@@ -23,7 +33,7 @@ $nuspecFiles = @(
 	"JobMan.Storage.SqlServer.nuspec"
 )
 foreach ($nuspecFile in $nuspecFiles) {
-	& $nugetExe pack (Join-Path $nugetDirectory $nuspecFile) -Version $packageVersion -OutputDirectory $outputDirectory
+	& $nugetExe pack (Join-Path $nugetDirectory $nuspecFile) -Version $packageVersion -Properties "MicrosoftExtensionsVersion=$microsoftExtensionsVersion;MicrosoftBclCryptographyVersion=$microsoftBclCryptographyVersion" -OutputDirectory $outputDirectory
 	if ($LASTEXITCODE -ne 0) {
 		throw "Paketleme basarisiz: $nuspecFile"
 	}
