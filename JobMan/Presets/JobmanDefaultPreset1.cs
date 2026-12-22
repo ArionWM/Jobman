@@ -18,6 +18,8 @@ public static class JobmanDefaultPreset1
 
     public static IWorkServerOptions AddPresetPoolOptions(IWorkServerOptions opt, int defaultThreadCount)
     {
+        opt.CheckDefaultPool();
+
         var defaultPoolOptions = opt[POOL_Default];
         defaultPoolOptions.ThreadCount = defaultThreadCount;
 
